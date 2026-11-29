@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>KOrchestra Live Hub — 부서별 실시간 공동작업 관제</title>
+  <style>
+    :root {
+      --bg: #0d1117; --panel: #161b22; --border: #30363d; --text: #e6edf3; --muted: #8b949e;
+      --mech: #38bdf8; --cae: #f97316; --elec: #facc15; --ctrl: #a78bfa; --sim: #34d399; --doc: #f472b6;
+      --ok: #22c55e; --warn: #eab308; --err: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+    header { display: flex; align-items: center; justify-content: space-between; padding: 14px 20px; border-bottom: 1px solid var(--border); background: var(--panel); }
+    header h1 { margin: 0; font-size: 17px; display: flex; align-items: center; gap: 10px; }
+    .pill { font-size: 12px; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); }
+    .pill.live { border-color: var(--ok); color: var(--ok); }
+    main { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; padding: 16px 20px; max-width: 1600px; margin: 0 auto; }
+    @media (max-width: 1000px) { main { grid-template-columns: 1fr; } }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; margin-bottom: 16px; }
+    .card h2 { margin: 0 0 10px; font-size: 14px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; display: flex; justify-content: space-between; align-items: center; }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    button { background: #21262d; color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 7px 11px; font-size: 12px; cursor: pointer; }
+    button:hover { border-color: #58a6ff; }
+    button.primary { background: #1f6feb; border-color: #388bfd; }
+    .entity { border: 1px solid var(--border); border-radius: 8px; padding: 12px; margin-bottom: 10px; background: #0d1117; }
+    .entity-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+    .entity-title { font-weight: 600; font-size: 14px; }
+    .badge { font-size: 11px; padding: 2px 7px; border-radius: 4px; background: #21262d; color: var(--muted); }
+    .badge.active { color: var(--ok); }
+    .badge.orphaned { color: var(--err); border: 1px solid var(--err); }
+    .layers { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px; }
+    .layer { border: 1px solid var(--border); border-left-width: 3px; border-radius: 6px; padding: 8px; font-size: 12px; background: var(--panel); }
+    .layer.mech { border-left-color: var(--mech); }
+    .layer.cae  { border-left-color: var(--cae); }
+    .layer.elec { border-left-color: var(--elec); }
+    .layer.ctrl { border-left-color: var(--ctrl); }
+    .layer.sim  { border-left-color: var(--sim); }
+    .layer.doc  { border-left-color: var(--doc); }
+    .layer .lhead { font-weight: 600; margin-bottom: 4px; display: flex; justify-content: space-between; }
+    .layer pre { margin: 0; font-family: ui-monospace, SFMono-Regular, monospace; font-size: 11px; white-space: pre-wrap; color: #c9d1d9; }
+    .layer.empty { opacity: .45; border-style: dashed; }
+    .alert { padding: 8px 10px; border-radius: 6px; border: 1px solid var(--warn); background: rgba(234,179,8,.08); font-size: 12px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .alert.err { border-color: var(--err); background: rgba(239,68,68,.08); }
+    .gates { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+    .gate { border: 1px solid var(--border); border-radius: 6px; padding: 8px; text-align: center; font-size: 12px; }
+    .gate.approved { border-color: var(--ok); color: var(--ok); }
+    .gate.ready { border-color: var(--mech); color: var(--mech); }
+    .feed { max-height: 280px; overflow-y: auto; font-family: ui-monospace, SFMono-Regular, monospace; font-size: 11px; }
+    .feed-row { padding: 5px 0; border-bottom: 1px solid #21262d; }
+    a { color: #58a6ff; text-decoration: none; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>KOrchestra Live Hub <span class="pill" id="prj-badge">Loading…</span> <span class="pill live" id="sse-badge">SSE Connecting…</span></h1>
+    <div style="display:flex;gap:12px;align-items:center">
+      <a href="/bangdb/" target="_blank">BangDB 콘솔 ↗</a>
+      <span class="pill" id="seq-badge">seq: 0</span>
+    </div>
+  </header>
+
+  <main>
+    <section>
+      <div class="card">
+        <h2>실시간 Zero-Copy 공동작업 시뮬레이터 (MCP 경유)</h2>
+        <div class="toolbar">
+          <button class="primary" onclick="stepDesignAdd()">1. [설계·Kreate] 스토퍼 실린더 추가</button>
+          <button onclick="stepDesignMove()">2. [설계·Kreate] 위치/스트로크 변경 (80mm)</button>
+          <button onclick="stepElecWire()">3. [전장·KElec] 미배선 장치 결선</button>
+          <button onclick="stepProgBind()">4. [제어·vPLC] PLC 태그/FSM 바인딩</button>
+          <button onclick="stepSimRun()">5. [시뮬·KYNEX] 시뮬 KPI 반영</button>
+          <button onclick="stepDocsSync()">6. [문서·Kite-Writer] 라이브 문서 동기화</button>
+        </div>
+        <div id="entities"></div>
+      </div>
+    </section>
+
+    <aside>
+      <div class="card">
+        <h2>Stage-Gate 현황</h2>
+        <div class="gates" id="gates"></div>
+      </div>
+
+      <div class="card">
+        <h2>부서 간 자동 감지 알림 (미배선 · 미바인딩)</h2>
+        <div id="gaps"><span style="color:var(--muted);font-size:12px">감지된 공백 없음</span></div>
+      </div>
+
+      <div class="card">
+        <h2>ECO / NCR 티켓</h2>
+        <div id="crs"><span style="color:var(--muted);font-size:12px">열린 티켓 없음</span></div>
+      </div>
+
+      <div class="card">
+        <h2>연결된 부서 PC (KAgent · 로컬 MCP)</h2>
+        <div id="agents"><span style="color:var(--muted);font-size:12px">연결된 KAgent 없음</span></div>
+      </div>
+
+      <div class="card">
+        <h2>실시간 패치 스트림 (SSE · BangDB timeseries)</h2>
+        <div class="feed" id="feed"></div>
+      </div>
+    </aside>
+  </main>
+
+  <script>
+    let projectId = 1;
+    let cylCounter = 2;
+    const LAYER_ORDER = [
+      ['mech', '기구 (Kreate)'],
+      ['cae',  '해석 (KStruct)'],
+      ['elec', '전장 (KElec)'],
+      ['ctrl', '제어 (vPLC/FB)'],
+      ['sim',  '시뮬 (KYNEX)'],
+      ['doc',  '문서 (Kite-Writer)']
+    ];
+
+    async function callMCP(dept, tool, args) {
+      const res = await fetch(`/mcp/${dept}`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ jsonrpc: '2.0', id: Date.now(), method: 'tools/call', params: { name: tool, arguments: args } })
+      });
+      const json = await res.json();
+      if (json.error || (json.result && json.result.isError)) {
+        alert('MCP 오류: ' + (json.error?.message || json.result?.content?.[0]?.text));
+      }
+      return json;
+    }
+
+    async function refresh() {
+      const prjs = await (await fetch('/api/projects')).json();
+      if (!prjs || !prjs.length) return;
+      const prj = prjs[0];
+      projectId = prj.id;
+      document.getElementById('prj-badge').textContent = `${prj.code} · ${prj.name}`;
+      document.getElementById('seq-badge').textContent = `seq: ${prj.latest_seq}`;
+
+      const [ctx, agents] = await Promise.all([
+        fetch(`/api/projects/${projectId}/context`).then(r => r.json()),
+        fetch('/api/agents').then(r => r.json())
+      ]);
+      renderEntities(ctx.entities || []);
+      renderGaps(ctx.unwired_devices || []);
+      renderCRs(ctx.change_requests || []);
+      renderGates(ctx.stage_gates || []);
+      renderAgents(agents || []);
+    }
+
+    function renderAgents(list) {
+      const el = document.getElementById('agents');
+      if (!list.length) { el.innerHTML = '<span style="color:var(--muted);font-size:12px">연결된 KAgent 없음</span>'; return; }
+      el.innerHTML = list.map(a => {
+        const apps = (a.apps || []).map(x => `${x.name}(${(x.tools||[]).length}개 도구)`).join(', ') || '도구 없음';
+        return `<div class="feed-row"><span class="badge ${a.connected ? 'active' : 'orphaned'}">${a.dept_code}</span> <strong>${a.agent_id}</strong> · ${apps}</div>`;
+      }).join('');
+    }
+
+    function renderEntities(list) {
+      const el = document.getElementById('entities');
+      if (!list.length) { el.innerHTML = '<div style="color:var(--muted);font-size:12px">엔티티 없음</div>'; return; }
+      el.innerHTML = list.map(e => `
+        <div class="entity">
+          <div class="entity-head">
+            <div class="entity-title">${e.display_name} <span class="badge">${e.uid}</span> <span class="badge">${e.kind}</span></div>
+            <span class="badge ${e.status}">${e.status} · seq ${e.updated_seq}</span>
+          </div>
+          <div class="layers">
+            ${LAYER_ORDER.map(([k, label]) => {
+              const l = e.layers && e.layers[k];
+              if (!l) return `<div class="layer ${k} empty"><div class="lhead"><span>${label}</span><span>미작성</span></div></div>`;
+              return `<div class="layer ${k}"><div class="lhead"><span>${label}</span><span>r${l.rev}</span></div><pre>${JSON.stringify(l.data, null, 2)}</pre></div>`;
+            }).join('')}
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function renderGaps(unwired) {
+      const el = document.getElementById('gaps');
+      if (!unwired.length) { el.innerHTML = '<span style="color:var(--ok);font-size:12px">모든 기구 장치가 전장 배선 완료됨</span>'; return; }
+      el.innerHTML = unwired.map(u => `
+        <div class="alert">
+          <span><strong>[전장 미배선]</strong> ${u.display_name} (${u.uid})</span>
+          <button onclick="wireEntity('${u.uid}')">즉시 배선</button>
+        </div>
+      `).join('');
+    }
+
+    function renderCRs(crs) {
+      const el = document.getElementById('crs');
+      if (!crs.length) { el.innerHTML = '<span style="color:var(--muted);font-size:12px">열린 티켓 없음</span>'; return; }
+      el.innerHTML = crs.map(c => `
+        <div class="alert ${c.severity === 'blocker' ? 'err' : ''}">
+          <span><strong>[${c.kind}/${c.severity}]</strong> ${c.from_dept_code}→${c.to_dept_code}: ${c.title}</span>
+          <span class="badge">${c.status}</span>
+        </div>
+      `).join('');
+    }
+
+    function renderGates(gates) {
+      document.getElementById('gates').innerHTML = gates.map(g => `
+        <div class="gate ${g.status}">
+          <div><strong>Gate ${g.gate_no}</strong></div>
+          <div>${g.status}</div>
+        </div>
+      `).join('');
+    }
+
+    function appendFeed(ev) {
+      const feed = document.getElementById('feed');
+      const row = document.createElement('div');
+      row.className = 'feed-row';
+      row.textContent = `#${ev.seq} [${ev.layer}/${ev.op}] ${ev.entity_uid} ${JSON.stringify(ev.patch_json)}`;
+      feed.prepend(row);
+    }
+
+    async function stepDesignAdd() {
+      const id = `ent:cyl_stopper_0${cylCounter++}`;
+      await callMCP('design', 'twin.patch_layer', {
+        project_id: projectId, entity_uid: id, kind: 'cylinder', display_name: `스토퍼 실린더 #${cylCounter-1}`,
+        patch: { stroke_mm: 50, position_mm: [120 * (cylCounter-1), 200, 0], material: 'SUS304' }
+      });
+    }
+    async function stepDesignMove() {
+      await callMCP('design', 'twin.patch_layer', {
+        project_id: projectId, entity_uid: 'ent:cyl_stopper_01',
+        patch: { stroke_mm: 80, position_mm: [250, 200, 0], cable_est_m: 4.2 }
+      });
+    }
+    async function wireEntity(uid) {
+      await callMCP('elec', 'twin.patch_layer', {
+        project_id: projectId, entity_uid: uid,
+        patch: { valve: 'SOL_Y' + Math.floor(Math.random()*90+10), sensors: ['LS_FWD','LS_BWD'], terminal: 'TB1-14', voltage: '24VDC' }
+      });
+    }
+    async function stepElecWire() {
+      const ctx = await (await fetch(`/api/projects/${projectId}/context`)).json();
+      for (const u of (ctx.unwired_devices || [])) await wireEntity(u.uid);
+    }
+    async function stepProgBind() {
+      await callMCP('prog', 'twin.patch_layer', {
+        project_id: projectId, entity_uid: 'ent:cyl_stopper_01',
+        patch: { plc_symbol: 'CYL01_FWD_CMD', modbus_coil: 10, fsm_state: 'ST_CLAMP', timeout_s: 3.0 }
+      });
+    }
+    async function stepSimRun() {
+      await callMCP('sim', 'twin.patch_layer', {
+        project_id: projectId, entity_uid: 'ent:cyl_stopper_01',
+        patch: { uph: 128, cycle_time_s: 28.1, collisions: 0, vplc_bound: true }
+      });
+      await callMCP('sim', 'sim.record_kpi', { project_id: projectId, session_id: 'live-ui', metric: 'uph', val: 128 });
+    }
+    async function stepDocsSync() {
+      await callMCP('docs', 'twin.patch_layer', {
+        project_id: projectId, entity_uid: 'ent:cyl_stopper_01',
+        patch: { doc_ref: 'FAT-2026-001', bound_fields: ['mech.stroke_mm','elec.terminal','ctrl.plc_symbol','sim.uph'], synced: true }
+      });
+    }
+
+    async function boot() {
+      await refresh();
+      const es = new EventSource(`/api/projects/${projectId}/events?last_seq=0`);
+      es.onopen = () => { document.getElementById('sse-badge').textContent = 'SSE Live'; };
+      es.onmessage = (e) => {
+        const ev = JSON.parse(e.data);
+        appendFeed(ev);
+        refresh();
+      };
+      es.onerror = () => { document.getElementById('sse-badge').textContent = 'SSE Reconnecting…'; };
+    }
+    boot();
+  </script>
+</body>
+</html>

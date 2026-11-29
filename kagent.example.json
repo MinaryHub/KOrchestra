@@ -1,0 +1,25 @@
+{
+  "hub_url": "http://127.0.0.1:8070",
+  "agent_id": "kagent-design-ws01",
+  "dept_code": "DESIGN",
+  "project_id": 1,
+  "apps": [
+    {
+      "name": "kreate",
+      "transport": "stdio",
+      "command": "kreate-mcp",
+      "args": []
+    },
+    {
+      "name": "kite-writer",
+      "transport": "stdio",
+      "command": "Kite",
+      "args": ["--mcp"]
+    },
+    {
+      "name": "robot-emulator",
+      "transport": "http",
+      "url": "http://127.0.0.1:3000/mcp"
+    }
+  ]
+}
