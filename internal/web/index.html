@@ -68,7 +68,7 @@
         <div class="toolbar">
           <button class="primary" onclick="stepDesignAdd()">1. [설계·Kreate] 스토퍼 실린더 추가</button>
           <button onclick="stepDesignMove()">2. [설계·Kreate] 위치/스트로크 변경 (80mm)</button>
-          <button onclick="stepElecWire()">3. [전장·KElec] 미배선 장치 결선</button>
+          <button onclick="stepElecWire()">3. [전장·PanelCraft] 미배선 장치 결선</button>
           <button onclick="stepProgBind()">4. [제어·vPLC] PLC 태그/FSM 바인딩</button>
           <button onclick="stepSimRun()">5. [시뮬·KYNEX] 시뮬 KPI 반영</button>
           <button onclick="stepDocsSync()">6. [문서·Kite-Writer] 라이브 문서 동기화</button>
@@ -111,7 +111,7 @@
     const LAYER_ORDER = [
       ['mech', '기구 (Kreate)'],
       ['cae',  '해석 (KStruct)'],
-      ['elec', '전장 (KElec)'],
+      ['elec', '전장 (PanelCraft)'],
       ['ctrl', '제어 (vPLC/FB)'],
       ['sim',  '시뮬 (KYNEX)'],
       ['doc',  '문서 (Kite-Writer)']

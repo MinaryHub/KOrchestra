@@ -1,25 +1,21 @@
 {
   "hub_url": "http://127.0.0.1:8070",
-  "agent_id": "kagent-design-ws01",
-  "dept_code": "DESIGN",
+  "agent_id": "kagent-elec-ws01",
+  "dept_code": "ELEC",
   "project_id": 1,
   "apps": [
     {
-      "name": "kreate",
-      "transport": "stdio",
-      "command": "kreate-mcp",
-      "args": []
-    },
-    {
-      "name": "kite-writer",
-      "transport": "stdio",
-      "command": "Kite",
-      "args": ["--mcp"]
-    },
-    {
-      "name": "robot-emulator",
+      "name": "panelcraft",
       "transport": "http",
-      "url": "http://127.0.0.1:3000/mcp"
+      "url": "http://127.0.0.1:8000/mcp",
+      "auth_token": ""
+    },
+    {
+      "name": "panelcraft-stdio",
+      "transport": "stdio",
+      "command": "python3",
+      "args": ["-m", "backend.mcp_server"],
+      "cwd": "/path/to/panelcraft-ai"
     }
   ]
 }

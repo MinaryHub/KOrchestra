@@ -1,6 +1,6 @@
 # KOrchestra 타 앱 배포·연동 규격서 (App Integration Spec)
 
-이 문서는 **`KOrchestra Live Hub` + `KAgent`**와 실시간 Zero-Copy 공동작업을 하기 위해 각 개별 앱(`Kreate`, `KElec`, `KStruct`, `FactoryBuilder`/`vPLC`, `KYNEX`/`RobotEmulator`, `Kite-Writer`)에 구현·배포해야 할 프로토콜, JSON 스키마, 체크리스트를 정리한 가이드입니다.
+이 문서는 **`KOrchestra Live Hub` + `KAgent`**와 실시간 Zero-Copy 공동작업을 하기 위해 각 개별 앱(`Kreate`, `PanelCraft AI`, `KStruct`, `FactoryBuilder`/`vPLC`, `KYNEX`/`RobotEmulator`, `Kite-Writer`)에 구현·배포해야 할 프로토콜, JSON 스키마, 체크리스트를 정리한 가이드입니다.
 
 > **핵심 원칙**: 다른 부서 파일을 복사(Copy)하거나 수동 Export/Import하지 않습니다.
 > 모든 앱은 `BangDB`의 **공유 엔티티(`entity_uid`)** 위에 **자기 부서 레이어만 쓰고(Write)**, 타 부서 레이어는 **실시간 구독(Read/Notify)**합니다.
@@ -85,28 +85,39 @@
   }
   ```
 
-### 3.2 `KElec` / `ezBoard` (전장설계 부서 · `/mcp/elec` · `layer:elec` 독점 쓰기)
-> 별도 진행 중인 **`KElec`**에서 가장 먼저 맞추면 기구→전장→제어 Seamless 효과가 즉시 나타납니다.
+### 3.2 `PanelCraft AI` (`knoxxr/panelcraft-ai`, v0.8.0 · `/mcp/elec` · `layer:elec` 독점 쓰기)
+> `PanelCraft AI`는 이미 **MCP (`2025-03-26`) Stdio(`python3 -m backend.mcp_server`) 및 Streamable HTTP(`POST /mcp` + Bearer JWT)**, 12개 전장 엔지니어링 도구, 6개 PLC 벤더 I/O, IEC 60909/60890 검증, EPLAN AML/PLCopen TC6 XML/ST 출력까지 완비하고 있어 **`KAgent`로 즉시 연결**됩니다.
 
-- **전송**: `stdio` 또는 `http` (`kagent.json`에 `"name": "kelec"`으로 등록)
-- **구현 항목**:
-  1. **미배선 기구 장치 자동 목록**: 앱 시작 시 `twin.query_unwired(project_id)` 호출 → 좌측 "기구에서 추가된 미배선 장치" 패널에 표시
-  2. **실시간 동기화**: `notifications/twin_patch` 수신 처리:
-     - `layer == "mech"` & `op == "upsert"`: 미배선 장치 패널에 즉시 추가
-     - `layer == "mech"` & `op == "patch"` (`position_mm` 변경): 연결된 제어반까지의 예상 케이블 길이 자동 재계산
-     - `op == "orphan"`: 해당 회로 기호에 **"기구 삭제됨 — Re-bind 필요"** 빨간 배지 표시 (결선은 절대 자동 삭제하지 않음)
-  3. **배선 완료 시 송출**: `twin.patch_layer(layer="elec")` + `twin.link_relation` (`rel_type`: `"wired_to"`, `"powered_by"`, `"plumbed_to"`) 호출
-  4. **부품 교체 재연결 UI**: 고아(orphaned) 장치를 신규 기구 장치로 드래그 시 `twin.rebind_entity(project_id, from_uid, to_uid)` 호출
-- **`layer:elec` 권장 JSON 스키마**:
+- **전송**:
+  - **HTTP (권장)**: `url: "http://127.0.0.1:8000/mcp"`, `auth_token: "<JWT>"` (`KAgent`의 `auth_token` 자동 지원)
+  - **Stdio**: `command: "python3"`, `args: ["-m", "backend.mcp_server"]`, `cwd: "/path/to/panelcraft-ai"`
+- **이미 존재하는 PanelCraft AI MCP 도구 ↔ KOrchestra Zero-Copy 매핑**:
+  | KOrchestra 이벤트 / 요구 | PanelCraft AI 기존 MCP 도구 | 연동 방식 |
+  |---|---|---|
+  | `Kreate`가 `layer:mech`에 실린더·모터·컨베이어·로봇 추가 | `add_load_unit` (`tag = entity_uid`, 종류: `solenoid_group`/`motor_inv`/`servo`/`sensor_group`) | `notifications/twin_patch` 수신 시 미배선 장치 패널에 자동 후보 생성 |
+  | 전장 I/O·단자대·케이블 길이 확정 | `get_bom_and_io_schedule` | 결과를 `twin.patch_layer(layer="elec")` + `twin.link_relation(wired_to/powered_by)`로 송출 |
+  | IEC 60909/60890 · 2D 배치 충돌 검증 | `run_engineering_verification` (`ERC-005`/`006`, `LAY-001`) | 치명적 오류 발생 시 `workflow.open_ncr(severity="blocker")` 자동 발행 |
+  | `FactoryBuilder`/`vPLC` 제어 로직 연계 | `export_engineering_artifact` (`plcopen_xml`, `plc_st`, `io_csv`, `terminals_csv`) & `generate_plc_interlock_st` | 제어 부서(`PROG`)가 파일 복사 없이 참조 URI + `layer:elec` I/O 주소로 바로 바인딩 |
+  | `Kite-Writer` 문서화 연계 | `export_engineering_artifact` (`bom_csv`, `fat_md`, `dxf`, `eplan_aml`) | 문서 부서(`DOCS`)가 최신 전장 BOM·FAT 초안을 자동 수집 |
+- **`panelcraft-ai` 쪽에 추가할 최소 4가지**:
+  1. `backend/mcp_server.py`에 `notifications/twin_patch` 수신 핸들러 추가 (`layer == "mech"` 변경 시 미배선 후보 갱신, `op == "orphan"` 시 "기구 삭제됨 — Re-bind 필요" 경고 표시)
+  2. `load_unit.tag` ↔ `entity_uid` 1:1 매핑 필드 유지 (기구 수정 시에도 배선 유지)
+  3. SSOT 재계산/저장 완료 시 `POST <korchestra>/mcp/elec` → `twin.patch_layer(layer="elec")` 자동 푸시 옵션
+  4. UI에서 고아(orphaned) 부하를 새 기구 장치로 재연결 시 `twin.rebind_entity` 호출
+- **`layer:elec` 권장 JSON 스키마 (`PanelCraft AI` 출력 기준)**:
   ```json
   {
-    "valve": "SOL_Y01",
-    "sensors": ["LS_X01_FWD", "LS_X02_BWD"],
+    "panelcraft_project_id": "PRJ-BAT01",
+    "load_tag": "CONV_05",
+    "load_type": "solenoid_group",
+    "plc_vendor": "LS Electric",
+    "plc_channel": "DO0.0 / DI0.0,DI0.1",
     "terminal": "TB1-12",
     "voltage": "24VDC",
-    "plc_channel": "DO0.0 / DI0.0,DI0.1",
+    "breaker": "-Q3 (MCB 6A)",
     "cable_spec": "CVV-4C-0.75sq",
     "cable_length_m": 4.2,
+    "erc_status": "pass",
     "estop_group": "ZONE_A"
   }
   ```
@@ -195,15 +206,15 @@
 ```json
 {
   "hub_url": "http://<korchestra-server>:8070",
-  "agent_id": "kagent-<dept>-<pcname>",
+  "agent_id": "kagent-elec-ws01",
   "dept_code": "ELEC",
   "project_id": 1,
   "apps": [
     {
-      "name": "kelec",
-      "transport": "stdio",
-      "command": "kelec-mcp",
-      "args": []
+      "name": "panelcraft",
+      "transport": "http",
+      "url": "http://127.0.0.1:8000/mcp",
+      "auth_token": "<optional-jwt>"
     }
   ]
 }

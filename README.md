@@ -1,6 +1,6 @@
 # KOrchestra Live Hub
 
-`Kreate`(3D CAD) · `KStruct`(구조해석) · `KElec/ezBoard`(전장) · `FactoryBuilder/vPLC`(제어) · `KYNEX`(시뮬레이션) · `Kite-Writer`(문서화)를 **파일 복사 없이(Zero-Copy) 실시간 공동작업**으로 묶는 부서 기반 엔지니어링 오케스트레이터 프로토타입입니다.
+`Kreate`(3D CAD) · `KStruct`(구조해석) · `PanelCraft AI/ezBoard`(전장) · `FactoryBuilder/vPLC`(제어) · `KYNEX`(시뮬레이션) · `Kite-Writer`(문서화)를 **파일 복사 없이(Zero-Copy) 실시간 공동작업**으로 묶는 부서 기반 엔지니어링 오케스트레이터 프로토타입입니다.
 
 외부 데이터베이스 의존성 없이 순수 Go + **[BangDB](https://github.com/MinaryHub/BangDB)** 단일 엔진으로 구동됩니다.
 
@@ -44,7 +44,7 @@ go run ./cmd/kagent -hub http://127.0.0.1:8070 -dept DESIGN -project 1 \
 
 ## 설계 및 타 앱 연동 문서
 
-- [타 앱 배포·연동 규격서 (`Kreate`, `KElec`, `KStruct`, `vPLC`/`FactoryBuilder`, `KYNEX`, `Kite-Writer`)](docs/APP_INTEGRATION_SPEC.md)
+- [타 앱 배포·연동 규격서 (`Kreate`, `PanelCraft AI`, `KStruct`, `vPLC`/`FactoryBuilder`, `KYNEX`, `Kite-Writer`)](docs/APP_INTEGRATION_SPEC.md)
 - [파일 복사 없는 실시간 다학제 공동작업 아키텍처](docs/SEAMLESS_ARCHITECTURE.md)
 - [BangDB 스키마 및 네이티브 기능 설계](docs/BANGDB_SCHEMA.md)
 - [MCP-Native 부서형 오케스트레이션 명세](docs/MCP_SPEC.md)

@@ -18,12 +18,14 @@ import (
 
 // AppConfig defines one local MCP application managed by KAgent.
 type AppConfig struct {
-	Name      string   `json:"name"`                // e.g. "kreate", "kite-writer", "kstruct"
-	Transport string   `json:"transport"`           // "stdio" or "http"
-	Command   string   `json:"command,omitempty"`   // executable for stdio transport
-	Args      []string `json:"args,omitempty"`      // arguments for stdio transport
-	Env       []string `json:"env,omitempty"`       // optional extra KEY=VAL env vars
-	URL       string   `json:"url,omitempty"`       // endpoint URL for http transport
+	Name      string   `json:"name"`                 // e.g. "kreate", "panelcraft", "kite-writer", "kstruct"
+	Transport string   `json:"transport"`            // "stdio" or "http"
+	Command   string   `json:"command,omitempty"`    // executable for stdio transport
+	Args      []string `json:"args,omitempty"`       // arguments for stdio transport
+	Cwd       string   `json:"cwd,omitempty"`        // working directory for stdio transport (e.g. panelcraft-ai root)
+	Env       []string `json:"env,omitempty"`        // optional extra KEY=VAL env vars
+	URL       string   `json:"url,omitempty"`        // endpoint URL for http transport (e.g. http://127.0.0.1:8000/mcp)
+	AuthToken string   `json:"auth_token,omitempty"` // optional Bearer JWT for HTTP MCP endpoints (e.g. PanelCraft AI)
 }
 
 type jsonRPCReq struct {
@@ -52,7 +54,7 @@ type LocalClient interface {
 	Close() error
 }
 
-// StdioClient manages a local newline-delimited JSON-RPC 2.0 MCP subprocess (e.g. kreate-mcp, Kite --mcp).
+// StdioClient manages a local newline-delimited JSON-RPC 2.0 MCP subprocess (e.g. kreate-mcp, Kite --mcp, PanelCraft stdio).
 type StdioClient struct {
 	cfg AppConfig
 
@@ -78,6 +80,9 @@ func (c *StdioClient) ensureStartedLocked(ctx context.Context) error {
 	c.stopLocked()
 
 	cmd := exec.Command(c.cfg.Command, c.cfg.Args...)
+	if c.cfg.Cwd != "" {
+		cmd.Dir = c.cfg.Cwd
+	}
 	if len(c.cfg.Env) > 0 {
 		cmd.Env = append(cmd.Environ(), c.cfg.Env...)
 	}
@@ -261,6 +266,9 @@ func (c *HTTPClient) Call(ctx context.Context, method string, params any) (json.
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if c.cfg.AuthToken != "" {
+		req.Header.Set("Authorization", "Bearer "+c.cfg.AuthToken)
+	}
 	resp, err := c.client.Do(req)
 	if err != nil {
 		return nil, err
@@ -290,6 +298,9 @@ func (c *HTTPClient) Notify(ctx context.Context, method string, params any) erro
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if c.cfg.AuthToken != "" {
+		req.Header.Set("Authorization", "Bearer "+c.cfg.AuthToken)
+	}
 	resp, err := c.client.Do(req)
 	if err != nil {
 		return err

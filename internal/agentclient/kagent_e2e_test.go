@@ -150,8 +150,12 @@ func TestKAgentStdioAndHTTPFederationE2E(t *testing.T) {
 	hubSrv := httptest.NewServer(apiSrv)
 	defer hubSrv.Close()
 
-	// 2. Start a mock local HTTP MCP app (simulating RobotEmulator /mcp)
+	// 2. Start a mock local HTTP MCP app (simulating PanelCraft AI / RobotEmulator Streamable HTTP /mcp with Bearer JWT)
 	httpAppSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer test-jwt-token" {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
 		var req struct {
 			ID     any    `json:"id"`
 			Method string `json:"method"`
@@ -206,6 +210,7 @@ func TestKAgentStdioAndHTTPFederationE2E(t *testing.T) {
 				Name:      "robot-emulator",
 				Transport: "http",
 				URL:       httpAppSrv.URL,
+				AuthToken: "test-jwt-token",
 			},
 		},
 	})
