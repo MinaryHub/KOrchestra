@@ -3,35 +3,46 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>KOrchestra Live Hub — 부서별 실시간 공동작업 관제</title>
+  <title>KOrchestra Live Hub — 부서별 실시간 엔지니어링 관제</title>
   <style>
     :root {
-      --bg: #0d1117; --panel: #161b22; --border: #30363d; --text: #e6edf3; --muted: #8b949e;
+      --bg: #0d1117; --panel: #161b22; --panel2: #1c2128; --border: #30363d; --text: #e6edf3; --muted: #8b949e;
       --mech: #38bdf8; --cae: #f97316; --elec: #facc15; --ctrl: #a78bfa; --sim: #34d399; --doc: #f472b6;
-      --ok: #22c55e; --warn: #eab308; --err: #ef4444;
+      --ok: #22c55e; --warn: #eab308; --err: #ef4444; --accent: #1f6feb;
     }
     * { box-sizing: border-box; }
     body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
-    header { display: flex; align-items: center; justify-content: space-between; padding: 14px 20px; border-bottom: 1px solid var(--border); background: var(--panel); }
-    header h1 { margin: 0; font-size: 17px; display: flex; align-items: center; gap: 10px; }
-    .pill { font-size: 12px; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); }
+    header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 20px; border-bottom: 1px solid var(--border); background: var(--panel); }
+    header h1 { margin: 0; font-size: 16px; display: flex; align-items: center; gap: 10px; }
+    .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .pill { font-size: 11px; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); }
     .pill.live { border-color: var(--ok); color: var(--ok); }
-    main { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; padding: 16px 20px; max-width: 1600px; margin: 0 auto; }
-    @media (max-width: 1000px) { main { grid-template-columns: 1fr; } }
-    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; margin-bottom: 16px; }
-    .card h2 { margin: 0 0 10px; font-size: 14px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; display: flex; justify-content: space-between; align-items: center; }
-    .toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
-    button { background: #21262d; color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 7px 11px; font-size: 12px; cursor: pointer; }
+    .pill.auth { border-color: var(--mech); color: var(--mech); cursor: pointer; }
+    select, input { background: #0d1117; color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px; font-size: 12px; }
+    button { background: #21262d; color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; font-size: 12px; cursor: pointer; }
     button:hover { border-color: #58a6ff; }
-    button.primary { background: #1f6feb; border-color: #388bfd; }
+    button.primary { background: var(--accent); border-color: #388bfd; }
+    button.danger { border-color: var(--err); color: #fca5a5; }
+    button.sm { padding: 3px 7px; font-size: 11px; }
+    .dept-tabs { display: flex; gap: 6px; padding: 10px 20px; border-bottom: 1px solid var(--border); background: #0d1117; overflow-x: auto; }
+    .tab { padding: 6px 12px; border-radius: 6px; border: 1px solid var(--border); font-size: 12px; cursor: pointer; color: var(--muted); background: var(--panel); white-space: nowrap; }
+    .tab.active { color: var(--text); border-color: #58a6ff; background: #1f2937; font-weight: 600; }
+    main { display: grid; grid-template-columns: 2.1fr 1fr; gap: 16px; padding: 16px 20px; max-width: 1680px; margin: 0 auto; }
+    @media (max-width: 1080px) { main { grid-template-columns: 1fr; } }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; margin-bottom: 14px; }
+    .card h2 { margin: 0 0 10px; font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 12px; }
     .entity { border: 1px solid var(--border); border-radius: 8px; padding: 12px; margin-bottom: 10px; background: #0d1117; }
-    .entity-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
-    .entity-title { font-weight: 600; font-size: 14px; }
+    .entity.orphaned { border-color: var(--err); background: rgba(239,68,68,.04); }
+    .entity-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+    .entity-title { font-weight: 600; font-size: 14px; display: flex; align-items: center; gap: 6px; }
     .badge { font-size: 11px; padding: 2px 7px; border-radius: 4px; background: #21262d; color: var(--muted); }
     .badge.active { color: var(--ok); }
     .badge.orphaned { color: var(--err); border: 1px solid var(--err); }
-    .layers { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px; }
-    .layer { border: 1px solid var(--border); border-left-width: 3px; border-radius: 6px; padding: 8px; font-size: 12px; background: var(--panel); }
+    .layers { display: grid; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); gap: 8px; }
+    .layer { border: 1px solid var(--border); border-left-width: 3px; border-radius: 6px; padding: 8px; font-size: 12px; background: var(--panel); transition: transform .1s, border-color .1s; }
+    .layer.focus { box-shadow: 0 0 0 1px #58a6ff; }
+    .layer.dim { opacity: .45; }
     .layer.mech { border-left-color: var(--mech); }
     .layer.cae  { border-left-color: var(--cae); }
     .layer.elec { border-left-color: var(--elec); }
@@ -39,57 +50,85 @@
     .layer.sim  { border-left-color: var(--sim); }
     .layer.doc  { border-left-color: var(--doc); }
     .layer .lhead { font-weight: 600; margin-bottom: 4px; display: flex; justify-content: space-between; }
-    .layer pre { margin: 0; font-family: ui-monospace, SFMono-Regular, monospace; font-size: 11px; white-space: pre-wrap; color: #c9d1d9; }
-    .layer.empty { opacity: .45; border-style: dashed; }
-    .alert { padding: 8px 10px; border-radius: 6px; border: 1px solid var(--warn); background: rgba(234,179,8,.08); font-size: 12px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .layer pre { margin: 0; font-family: ui-monospace, SFMono-Regular, monospace; font-size: 11px; white-space: pre-wrap; color: #c9d1d9; word-break: break-word; }
+    .layer.empty { opacity: .35; border-style: dashed; }
+    .alert { padding: 8px 10px; border-radius: 6px; border: 1px solid var(--warn); background: rgba(234,179,8,.07); font-size: 12px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
     .alert.err { border-color: var(--err); background: rgba(239,68,68,.08); }
     .gates { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
     .gate { border: 1px solid var(--border); border-radius: 6px; padding: 8px; text-align: center; font-size: 12px; }
     .gate.approved { border-color: var(--ok); color: var(--ok); }
     .gate.ready { border-color: var(--mech); color: var(--mech); }
-    .feed { max-height: 280px; overflow-y: auto; font-family: ui-monospace, SFMono-Regular, monospace; font-size: 11px; }
+    .feed { max-height: 240px; overflow-y: auto; font-family: ui-monospace, SFMono-Regular, monospace; font-size: 11px; }
     .feed-row { padding: 5px 0; border-bottom: 1px solid #21262d; }
+    .toast { position: fixed; bottom: 18px; right: 18px; max-width: 420px; padding: 10px 14px; border-radius: 8px; background: #1f2937; border: 1px solid #58a6ff; font-size: 12px; display: none; z-index: 50; }
+    .toast.err { border-color: var(--err); background: #3b1219; color: #fecaca; }
+    .modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,.65); display: none; align-items: center; justify-content: center; z-index: 40; }
+    .modal { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 18px; width: 400px; max-width: 92vw; }
+    .modal h3 { margin: 0 0 12px; font-size: 15px; }
+    .field { margin-bottom: 10px; }
+    .field label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+    .field input, .field select { width: 100%; }
     a { color: #58a6ff; text-decoration: none; font-size: 12px; }
   </style>
 </head>
 <body>
   <header>
-    <h1>KOrchestra Live Hub <span class="pill" id="prj-badge">Loading…</span> <span class="pill live" id="sse-badge">SSE Connecting…</span></h1>
-    <div style="display:flex;gap:12px;align-items:center">
-      <a href="/bangdb/" target="_blank">BangDB 콘솔 ↗</a>
+    <div class="row">
+      <h1>KOrchestra Live Hub</h1>
+      <select id="prj-select" onchange="switchProject(this.value)"></select>
+      <button class="sm" onclick="openProjectModal()">+ 새 프로젝트</button>
+      <span class="pill live" id="sse-badge">SSE Connecting…</span>
       <span class="pill" id="seq-badge">seq: 0</span>
     </div>
+    <div class="row">
+      <span class="pill auth" id="auth-pill" onclick="openAuthModal()">인증: 확인중…</span>
+      <a href="/bangdb/" target="_blank">BangDB 콘솔 ↗</a>
+    </div>
   </header>
+
+  <nav class="dept-tabs" id="dept-tabs"></nav>
 
   <main>
     <section>
       <div class="card">
-        <h2>실시간 Zero-Copy 공동작업 시뮬레이터 (MCP 경유)</h2>
-        <div class="toolbar">
-          <button class="primary" onclick="stepDesignAdd()">1. [설계·Kreate] 스토퍼 실린더 추가</button>
-          <button onclick="stepDesignMove()">2. [설계·Kreate] 위치/스트로크 변경 (80mm)</button>
-          <button onclick="stepElecWire()">3. [전장·PanelCraft] 미배선 장치 결선</button>
-          <button onclick="stepProgBind()">4. [제어·vPLC] PLC 태그/FSM 바인딩</button>
-          <button onclick="stepSimRun()">5. [시뮬·KYNEX] 시뮬 KPI 반영</button>
-          <button onclick="stepDocsSync()">6. [문서·Kite-Writer] 라이브 문서 동기화</button>
-        </div>
+        <h2>
+          <span id="workspace-title">통합 디지털 트윈 (Zero-Copy 멀티 레이어)</span>
+          <span class="badge" id="entity-count">0개 엔티티</span>
+        </h2>
+        <div class="toolbar" id="dept-actions"></div>
         <div id="entities"></div>
+      </div>
+
+      <div class="card">
+        <h2>시뮬레이션 UPH 시계열 추이 (BangDB time_bucket) <button class="sm" onclick="recordSampleKPI()">+ UPH 샘플 기록</button></h2>
+        <div id="kpi-chart"><span style="color:var(--muted);font-size:12px">기록된 KPI 시계열 없음</span></div>
       </div>
     </section>
 
     <aside>
       <div class="card">
-        <h2>Stage-Gate 현황</h2>
+        <h2>Stage-Gate 품질 관문 (BangDB Trigger 강제)</h2>
         <div class="gates" id="gates"></div>
       </div>
 
       <div class="card">
-        <h2>부서 간 자동 감지 알림 (미배선 · 미바인딩)</h2>
+        <h2>부서 간 자동 감지 (미배선 · 미바인딩)</h2>
         <div id="gaps"><span style="color:var(--muted);font-size:12px">감지된 공백 없음</span></div>
       </div>
 
       <div class="card">
-        <h2>ECO / NCR 티켓</h2>
+        <h2>ECO / NCR 티켓 <button class="sm" onclick="toggleCRForm()">+ 티켓 발행</button></h2>
+        <div id="cr-form" style="display:none;margin-bottom:10px;padding:8px;border:1px solid var(--border);border-radius:6px">
+          <div class="row" style="margin-bottom:6px">
+            <select id="cr-kind"><option>NCR</option><option>ECO</option><option>IO_CHANGE</option></select>
+            <select id="cr-sev"><option>blocker</option><option>major</option><option>minor</option></select>
+            <select id="cr-to"><option value="DESIGN">→ DESIGN</option><option value="ELEC">→ ELEC</option><option value="PROG">→ PROG</option><option value="SIM">→ SIM</option><option value="DOCS">→ DOCS</option></select>
+          </div>
+          <div class="row">
+            <input id="cr-title" placeholder="수정 요청 제목 (예: 안전율 1.4 미달)" style="flex:1" />
+            <button class="primary sm" onclick="submitCR()">발행</button>
+          </div>
+        </div>
         <div id="crs"><span style="color:var(--muted);font-size:12px">열린 티켓 없음</span></div>
       </div>
 
@@ -99,20 +138,71 @@
       </div>
 
       <div class="card">
-        <h2>자동 연동 엔진 (Auto-Sync) <button onclick="runAutoSyncNow()" style="padding:3px 8px;font-size:11px">지금 동기화</button></h2>
+        <h2>자동 연동 엔진 (Auto-Sync) <button class="sm" onclick="runAutoSyncNow()">지금 동기화</button></h2>
         <div id="autosync"><span style="color:var(--muted);font-size:12px">실행 기록 없음</span></div>
       </div>
 
       <div class="card">
-        <h2>실시간 패치 스트림 (SSE · BangDB timeseries)</h2>
+        <h2>
+          <span>실시간 로그</span>
+          <span class="row">
+            <button class="sm" onclick="setLogTab('patches')">SSE 패치</button>
+            <button class="sm" onclick="setLogTab('audit')">BangDB 감사</button>
+          </span>
+        </h2>
         <div class="feed" id="feed"></div>
       </div>
     </aside>
   </main>
 
+  <div class="toast" id="toast"></div>
+
+  <!-- New Project Modal -->
+  <div class="modal-bg" id="prj-modal">
+    <div class="modal">
+      <h3>새 엔지니어링 프로젝트 생성</h3>
+      <div class="field"><label>프로젝트 코드</label><input id="new-prj-code" placeholder="PRJ-2026-CELL02" /></div>
+      <div class="field"><label>프로젝트명</label><input id="new-prj-name" placeholder="배터리 모듈 용접 셀" /></div>
+      <div class="field"><label>PanelCraft AI 프로젝트 ID (선택)</label><input id="new-prj-pc" placeholder="PRJ-BAT01" /></div>
+      <div class="row" style="justify-content:flex-end">
+        <button onclick="closeModals()">취소</button>
+        <button class="primary" onclick="createProject()">생성</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Auth Token Modal -->
+  <div class="modal-bg" id="auth-modal">
+    <div class="modal">
+      <h3>부서 Bearer 토큰 설정</h3>
+      <div class="field"><label>토큰 (Authorization: Bearer)</label><input id="auth-token-input" type="password" placeholder="ko_pm_..." /></div>
+      <div class="row" style="justify-content:flex-end">
+        <button onclick="clearToken()">토큰 삭제</button>
+        <button onclick="closeModals()">취소</button>
+        <button class="primary" onclick="saveToken()">적용</button>
+      </div>
+    </div>
+  </div>
+
   <script>
     let projectId = 1;
+    let activeDept = 'ALL';
+    let logTab = 'patches';
     let cylCounter = 2;
+    let currentEntities = [];
+    let patchLog = [];
+    let auditLog = [];
+    let eventSource = null;
+
+    const DEPTS = [
+      { code: 'ALL',    label: '전체 / PM',         layer: '' },
+      { code: 'DESIGN', label: '설계 (Kreate)',     layer: 'mech' },
+      { code: 'CAE',    label: '해석 (KStruct)',    layer: 'cae' },
+      { code: 'ELEC',   label: '전장 (PanelCraft)', layer: 'elec' },
+      { code: 'PROG',   label: '제어 (vPLC/FB)',    layer: 'ctrl' },
+      { code: 'SIM',    label: '시뮬 (KYNEX)',      layer: 'sim' },
+      { code: 'DOCS',   label: '문서 (Kite-Writer)',layer: 'doc' }
+    ];
     const LAYER_ORDER = [
       ['mech', '기구 (Kreate)'],
       ['cae',  '해석 (KStruct)'],
@@ -122,43 +212,223 @@
       ['doc',  '문서 (Kite-Writer)']
     ];
 
+    function getToken() { return localStorage.getItem('korchestra_token') || ''; }
+    function authHeaders(extra = {}) {
+      const h = { ...extra };
+      const t = getToken();
+      if (t) h['Authorization'] = 'Bearer ' + t;
+      return h;
+    }
+    async function apiFetch(url, opts = {}) {
+      opts.headers = authHeaders(opts.headers || {});
+      const res = await fetch(url, opts);
+      if (res.status === 401) { openAuthModal(); throw new Error('Bearer 토큰 인증이 필요합니다'); }
+      return res;
+    }
+    function toast(msg, isErr = false) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.className = 'toast' + (isErr ? ' err' : '');
+      t.style.display = 'block';
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => { t.style.display = 'none'; }, 4000);
+    }
+
     async function callMCP(dept, tool, args) {
-      const res = await fetch(`/mcp/${dept}`, {
+      const res = await apiFetch(`/mcp/${dept.toLowerCase()}`, {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({ jsonrpc: '2.0', id: Date.now(), method: 'tools/call', params: { name: tool, arguments: args } })
       });
       const json = await res.json();
+      if (!res.ok) { toast(json.error || `HTTP ${res.status}`, true); return json; }
       if (json.error || (json.result && json.result.isError)) {
-        alert('MCP 오류: ' + (json.error?.message || json.result?.content?.[0]?.text));
+        toast('차단/오류: ' + (json.error?.message || json.result?.content?.[0]?.text), true);
+      } else {
+        toast(`[${dept.toUpperCase()}] ${tool} 완료`);
       }
       return json;
     }
 
-    async function runAutoSyncNow() {
-      await fetch(`/api/projects/${projectId}/autosync`, { method: 'POST' });
-      await refresh();
+    function renderDeptTabs() {
+      document.getElementById('dept-tabs').innerHTML = DEPTS.map(d =>
+        `<div class="tab ${activeDept === d.code ? 'active' : ''}" onclick="selectDept('${d.code}')">${d.label}</div>`
+      ).join('');
+      renderDeptActions();
+    }
+
+    function selectDept(code) {
+      activeDept = code;
+      renderDeptTabs();
+      renderEntities(currentEntities);
+    }
+
+    function renderDeptActions() {
+      const el = document.getElementById('dept-actions');
+      const btns = [];
+      if (activeDept === 'ALL' || activeDept === 'DESIGN') {
+        btns.push(`<button class="primary" onclick="stepDesignAdd()">+ [설계] 실린더 추가</button>`);
+        btns.push(`<button onclick="stepDesignMove()">[설계] cyl_01 이동/80mm</button>`);
+      }
+      if (activeDept === 'ALL' || activeDept === 'CAE') {
+        btns.push(`<button onclick="stepCAESolve(2.4)">[해석] 안전율 2.4 합격</button>`);
+        btns.push(`<button class="danger" onclick="stepCAESolve(1.4)">[해석] 1.4 불합격+NCR</button>`);
+      }
+      if (activeDept === 'ALL' || activeDept === 'ELEC') {
+        btns.push(`<button onclick="stepElecWire()">[전장] 미배선 일괄 결선</button>`);
+      }
+      if (activeDept === 'ALL' || activeDept === 'PROG') {
+        btns.push(`<button onclick="stepProgBind()">[제어] PLC 태그/FSM 바인딩</button>`);
+      }
+      if (activeDept === 'ALL' || activeDept === 'SIM') {
+        btns.push(`<button onclick="stepSimRun()">[시뮬] UPH 128 반영</button>`);
+      }
+      if (activeDept === 'ALL' || activeDept === 'DOCS') {
+        btns.push(`<button onclick="stepDocsSync()">[문서] Kite-Writer 동기화</button>`);
+      }
+      el.innerHTML = btns.join('');
+    }
+
+    async function checkAuth() {
+      const me = await (await fetch('/api/auth/me', { headers: authHeaders() })).json();
+      const pill = document.getElementById('auth-pill');
+      if (!me.auth_enabled) {
+        pill.textContent = '인증: 로컬 오픈 모드';
+      } else if (me.authenticated) {
+        pill.textContent = `인증됨: ${me.dept_code}`;
+      } else {
+        pill.textContent = '미인증 (토큰 입력)';
+        openAuthModal();
+      }
+    }
+
+    async function loadProjects() {
+      const prjs = await (await apiFetch('/api/projects')).json();
+      const sel = document.getElementById('prj-select');
+      if (!prjs || !prjs.length) { sel.innerHTML = '<option>프로젝트 없음</option>'; return false; }
+      if (!prjs.some(p => p.id === projectId)) projectId = prjs[0].id;
+      sel.innerHTML = prjs.map(p => `<option value="${p.id}" ${p.id === projectId ? 'selected' : ''}>${p.code} · ${p.name}</option>`).join('');
+      return true;
     }
 
     async function refresh() {
-      const prjs = await (await fetch('/api/projects')).json();
-      if (!prjs || !prjs.length) return;
-      const prj = prjs[0];
-      projectId = prj.id;
-      document.getElementById('prj-badge').textContent = `${prj.code} · ${prj.name}`;
-      document.getElementById('seq-badge').textContent = `seq: ${prj.latest_seq}`;
+      try {
+        if (!(await loadProjects())) return;
+        const [ctx, agents, autosync, kpis, audits] = await Promise.all([
+          apiFetch(`/api/projects/${projectId}/context`).then(r => r.json()),
+          apiFetch('/api/agents').then(r => r.json()),
+          apiFetch('/api/autosync').then(r => r.json()),
+          apiFetch(`/api/projects/${projectId}/kpi?metric=uph&bucket_ms=60000`).then(r => r.json()),
+          apiFetch(`/api/projects/${projectId}/audit?limit=30`).then(r => r.json())
+        ]);
+        document.getElementById('seq-badge').textContent = `seq: ${ctx.project?.latest_seq || 0}`;
+        currentEntities = ctx.entities || [];
+        auditLog = audits || [];
+        renderEntities(currentEntities);
+        renderGaps(ctx.unwired_devices || []);
+        renderCRs(ctx.change_requests || []);
+        renderGates(ctx.stage_gates || []);
+        renderAgents(agents || []);
+        renderAutoSync(autosync || {});
+        renderKPIChart(kpis || []);
+        renderFeed();
+      } catch (e) {
+        console.warn(e);
+      }
+    }
 
-      const [ctx, agents, autosync] = await Promise.all([
-        fetch(`/api/projects/${projectId}/context`).then(r => r.json()),
-        fetch('/api/agents').then(r => r.json()),
-        fetch('/api/autosync').then(r => r.json())
-      ]);
-      renderEntities(ctx.entities || []);
-      renderGaps(ctx.unwired_devices || []);
-      renderCRs(ctx.change_requests || []);
-      renderGates(ctx.stage_gates || []);
-      renderAgents(agents || []);
-      renderAutoSync(autosync || {});
+    function renderEntities(list) {
+      document.getElementById('entity-count').textContent = `${list.length}개 엔티티`;
+      const el = document.getElementById('entities');
+      if (!list.length) { el.innerHTML = '<div style="color:var(--muted);font-size:12px">엔티티 없음</div>'; return; }
+      const focusLayer = (DEPTS.find(d => d.code === activeDept) || {}).layer || '';
+      const activeList = list.filter(x => x.status === 'active');
+
+      el.innerHTML = list.map(e => {
+        const orphanCtrl = e.status === 'orphaned'
+          ? `<span class="row">
+               <select id="rebind-${e.uid}">${activeList.map(a => `<option value="${a.uid}">→ ${a.display_name} (${a.uid})</option>`).join('')}</select>
+               <button class="sm primary" onclick="rebindEntity('${e.uid}')">Re-bind 이관</button>
+             </span>`
+          : ((activeDept === 'ALL' || activeDept === 'DESIGN')
+              ? `<button class="sm danger" onclick="orphanEntity('${e.uid}')">Orphan 삭제</button>` : '');
+
+        return `
+        <div class="entity ${e.status}">
+          <div class="entity-head">
+            <div class="entity-title">${e.display_name} <span class="badge">${e.uid}</span> <span class="badge">${e.kind}</span></div>
+            <div class="row">
+              <span class="badge ${e.status}">${e.status} · seq ${e.updated_seq}</span>
+              ${orphanCtrl}
+            </div>
+          </div>
+          <div class="layers">
+            ${LAYER_ORDER.map(([k, label]) => {
+              const l = e.layers && e.layers[k];
+              const cls = focusLayer ? (focusLayer === k ? 'focus' : 'dim') : '';
+              if (!l) return `<div class="layer ${k} empty ${cls}"><div class="lhead"><span>${label}</span><span>미작성</span></div></div>`;
+              return `<div class="layer ${k} ${cls}"><div class="lhead"><span>${label}</span><span>r${l.rev}</span></div><pre>${JSON.stringify(l.data, null, 2)}</pre></div>`;
+            }).join('')}
+          </div>
+        </div>`;
+      }).join('');
+    }
+
+    function renderKPIChart(buckets) {
+      const el = document.getElementById('kpi-chart');
+      if (!buckets.length) { el.innerHTML = '<span style="color:var(--muted);font-size:12px">기록된 UPH 시계열 없음</span>'; return; }
+      const max = Math.max(...buckets.map(b => b.avg_val), 150);
+      const w = 640, h = 110, pad = 20;
+      const bw = Math.max(14, Math.floor((w - pad * 2) / buckets.length) - 6);
+      const bars = buckets.map((b, i) => {
+        const bh = Math.round((b.avg_val / max) * (h - 28));
+        const x = pad + i * (bw + 6);
+        const y = h - 18 - bh;
+        return `<rect x="${x}" y="${y}" width="${bw}" height="${bh}" rx="3" fill="#34d399" opacity="0.85"></rect>
+                <text x="${x + bw/2}" y="${y - 4}" text-anchor="middle" fill="#e6edf3" font-size="10">${Math.round(b.avg_val)}</text>`;
+      }).join('');
+      el.innerHTML = `<svg viewBox="0 0 ${w} ${h}" style="width:100%;height:110px;background:#0d1117;border-radius:6px;border:1px solid var(--border)">${bars}</svg>`;
+    }
+
+    function renderGaps(unwired) {
+      const el = document.getElementById('gaps');
+      if (!unwired.length) { el.innerHTML = '<span style="color:var(--ok);font-size:12px">모든 기구 장치가 전장 배선 완료됨</span>'; return; }
+      el.innerHTML = unwired.map(u => `
+        <div class="alert">
+          <span><strong>[전장 미배선]</strong> ${u.display_name} (${u.uid})</span>
+          <button class="sm" onclick="wireEntity('${u.uid}')">즉시 배선</button>
+        </div>`).join('');
+    }
+
+    function renderCRs(crs) {
+      const el = document.getElementById('crs');
+      if (!crs.length) { el.innerHTML = '<span style="color:var(--muted);font-size:12px">열린 티켓 없음</span>'; return; }
+      el.innerHTML = crs.map(c => `
+        <div class="alert ${c.severity === 'blocker' && c.status !== 'verified' && c.status !== 'closed' ? 'err' : ''}">
+          <span><strong>[${c.kind}/${c.severity}]</strong> ${c.from_dept_code}→${c.to_dept_code}: ${c.title}</span>
+          <span class="row">
+            <span class="badge">${c.status}</span>
+            ${c.status !== 'verified' && c.status !== 'closed' ? `<button class="sm" onclick="verifyCR(${c.id})">검증완료</button>` : ''}
+          </span>
+        </div>`).join('');
+    }
+
+    function renderGates(gates) {
+      document.getElementById('gates').innerHTML = gates.map(g => `
+        <div class="gate ${g.status}">
+          <div><strong>Gate ${g.gate_no}</strong></div>
+          <div style="margin:3px 0">${g.status}</div>
+          ${g.status === 'ready' ? `<button class="sm primary" onclick="approveGate(${g.gate_no})">승인</button>` : ''}
+        </div>`).join('');
+    }
+
+    function renderAgents(list) {
+      const el = document.getElementById('agents');
+      if (!list.length) { el.innerHTML = '<span style="color:var(--muted);font-size:12px">연결된 KAgent 없음</span>'; return; }
+      el.innerHTML = list.map(a => {
+        const apps = (a.apps || []).map(x => `${x.name}(${(x.tools||[]).length})`).join(', ') || '도구 없음';
+        return `<div class="feed-row"><span class="badge ${a.connected ? 'active' : 'orphaned'}">${a.dept_code}</span> <strong>${a.agent_id}</strong> · ${apps}</div>`;
+      }).join('');
     }
 
     function renderAutoSync(data) {
@@ -171,72 +441,82 @@
       el.innerHTML = list.map(o => `<div class="feed-row"><span class="badge ${o.ok ? 'active' : (o.skipped ? '' : 'orphaned')}">${o.rule}</span> ${o.summary || o.error}</div>`).join('');
     }
 
-    function renderAgents(list) {
-      const el = document.getElementById('agents');
-      if (!list.length) { el.innerHTML = '<span style="color:var(--muted);font-size:12px">연결된 KAgent 없음</span>'; return; }
-      el.innerHTML = list.map(a => {
-        const apps = (a.apps || []).map(x => `${x.name}(${(x.tools||[]).length}개 도구)`).join(', ') || '도구 없음';
-        return `<div class="feed-row"><span class="badge ${a.connected ? 'active' : 'orphaned'}">${a.dept_code}</span> <strong>${a.agent_id}</strong> · ${apps}</div>`;
-      }).join('');
-    }
-
-    function renderEntities(list) {
-      const el = document.getElementById('entities');
-      if (!list.length) { el.innerHTML = '<div style="color:var(--muted);font-size:12px">엔티티 없음</div>'; return; }
-      el.innerHTML = list.map(e => `
-        <div class="entity">
-          <div class="entity-head">
-            <div class="entity-title">${e.display_name} <span class="badge">${e.uid}</span> <span class="badge">${e.kind}</span></div>
-            <span class="badge ${e.status}">${e.status} · seq ${e.updated_seq}</span>
-          </div>
-          <div class="layers">
-            ${LAYER_ORDER.map(([k, label]) => {
-              const l = e.layers && e.layers[k];
-              if (!l) return `<div class="layer ${k} empty"><div class="lhead"><span>${label}</span><span>미작성</span></div></div>`;
-              return `<div class="layer ${k}"><div class="lhead"><span>${label}</span><span>r${l.rev}</span></div><pre>${JSON.stringify(l.data, null, 2)}</pre></div>`;
-            }).join('')}
-          </div>
-        </div>
-      `).join('');
-    }
-
-    function renderGaps(unwired) {
-      const el = document.getElementById('gaps');
-      if (!unwired.length) { el.innerHTML = '<span style="color:var(--ok);font-size:12px">모든 기구 장치가 전장 배선 완료됨</span>'; return; }
-      el.innerHTML = unwired.map(u => `
-        <div class="alert">
-          <span><strong>[전장 미배선]</strong> ${u.display_name} (${u.uid})</span>
-          <button onclick="wireEntity('${u.uid}')">즉시 배선</button>
-        </div>
-      `).join('');
-    }
-
-    function renderCRs(crs) {
-      const el = document.getElementById('crs');
-      if (!crs.length) { el.innerHTML = '<span style="color:var(--muted);font-size:12px">열린 티켓 없음</span>'; return; }
-      el.innerHTML = crs.map(c => `
-        <div class="alert ${c.severity === 'blocker' ? 'err' : ''}">
-          <span><strong>[${c.kind}/${c.severity}]</strong> ${c.from_dept_code}→${c.to_dept_code}: ${c.title}</span>
-          <span class="badge">${c.status}</span>
-        </div>
-      `).join('');
-    }
-
-    function renderGates(gates) {
-      document.getElementById('gates').innerHTML = gates.map(g => `
-        <div class="gate ${g.status}">
-          <div><strong>Gate ${g.gate_no}</strong></div>
-          <div>${g.status}</div>
-        </div>
-      `).join('');
-    }
-
-    function appendFeed(ev) {
+    function setLogTab(t) { logTab = t; renderFeed(); }
+    function renderFeed() {
       const feed = document.getElementById('feed');
-      const row = document.createElement('div');
-      row.className = 'feed-row';
-      row.textContent = `#${ev.seq} [${ev.layer}/${ev.op}] ${ev.entity_uid} ${JSON.stringify(ev.patch_json)}`;
-      feed.prepend(row);
+      if (logTab === 'patches') {
+        feed.innerHTML = patchLog.length
+          ? patchLog.map(ev => `<div class="feed-row">#${ev.seq} [${ev.layer}/${ev.op}] ${ev.entity_uid} ${JSON.stringify(ev.patch_json)}</div>`).join('')
+          : '<span style="color:var(--muted)">패치 대기중…</span>';
+      } else {
+        feed.innerHTML = auditLog.length
+          ? auditLog.map(a => `<div class="feed-row"><span class="badge ${a.ok ? 'active' : 'orphaned'}">${a.ok ? 'OK' : 'ERR'}</span> ${a.event_type} (${a.duration_ms}ms)</div>`).join('')
+          : '<span style="color:var(--muted)">감사 로그 없음</span>';
+      }
+    }
+
+    function connectSSE() {
+      if (eventSource) eventSource.close();
+      const q = getToken() ? `&token=${encodeURIComponent(getToken())}` : '';
+      eventSource = new EventSource(`/api/projects/${projectId}/events?last_seq=0${q}`);
+      eventSource.onopen = () => { document.getElementById('sse-badge').textContent = 'SSE Live'; };
+      eventSource.onmessage = (e) => {
+        patchLog.unshift(JSON.parse(e.data));
+        if (patchLog.length > 50) patchLog.pop();
+        refresh();
+      };
+      eventSource.onerror = () => { document.getElementById('sse-badge').textContent = 'SSE Reconnecting…'; };
+    }
+
+    function switchProject(id) { projectId = parseInt(id, 10); patchLog = []; connectSSE(); refresh(); }
+    function openProjectModal() { document.getElementById('prj-modal').style.display = 'flex'; }
+    function openAuthModal() { document.getElementById('auth-token-input').value = getToken(); document.getElementById('auth-modal').style.display = 'flex'; }
+    function closeModals() { document.getElementById('prj-modal').style.display = 'none'; document.getElementById('auth-modal').style.display = 'none'; }
+    function saveToken() { localStorage.setItem('korchestra_token', document.getElementById('auth-token-input').value.trim()); closeModals(); boot(); }
+    function clearToken() { localStorage.removeItem('korchestra_token'); closeModals(); boot(); }
+    function toggleCRForm() { const f = document.getElementById('cr-form'); f.style.display = f.style.display === 'none' ? 'block' : 'none'; }
+
+    async function createProject() {
+      const code = document.getElementById('new-prj-code').value.trim();
+      const name = document.getElementById('new-prj-name').value.trim();
+      const pc = document.getElementById('new-prj-pc').value.trim();
+      const reqs = pc ? { panelcraft_project_id: pc } : {};
+      const res = await apiFetch('/api/projects', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ code, name, requirements: reqs }) });
+      const data = await res.json();
+      if (!res.ok) { toast(data.error || '생성 실패', true); return; }
+      closeModals();
+      projectId = data.id;
+      toast(`프로젝트 ${data.code} 생성 완료`);
+      connectSSE();
+      refresh();
+    }
+
+    async function submitCR() {
+      const kind = document.getElementById('cr-kind').value;
+      const severity = document.getElementById('cr-sev').value;
+      const to_dept = document.getElementById('cr-to').value;
+      const title = document.getElementById('cr-title').value.trim();
+      if (!title) return;
+      const fromDept = activeDept === 'ALL' ? 'PM' : activeDept;
+      await callMCP(fromDept, 'workflow.open_ncr', { project_id: projectId, kind, severity, to_dept, title });
+      document.getElementById('cr-title').value = '';
+      toggleCRForm();
+      refresh();
+    }
+    async function verifyCR(id) { await callMCP(activeDept === 'ALL' ? 'PM' : activeDept, 'workflow.update_ncr', { cr_id: id, status: 'verified' }); refresh(); }
+    async function approveGate(no) { await callMCP('PM', 'workflow.approve_gate', { project_id: projectId, gate_no: no }); refresh(); }
+    async function orphanEntity(uid) { await callMCP('DESIGN', 'twin.orphan_entity', { project_id: projectId, entity_uid: uid, reason: 'UI soft delete' }); refresh(); }
+    async function rebindEntity(fromUid) {
+      const toUid = document.getElementById('rebind-' + fromUid).value;
+      if (!toUid) return;
+      await callMCP('ELEC', 'twin.rebind_entity', { project_id: projectId, from_uid: fromUid, to_uid: toUid });
+      refresh();
+    }
+    async function runAutoSyncNow() { await apiFetch(`/api/projects/${projectId}/autosync`, { method: 'POST' }); toast('Auto-Sync 재동기화 완료'); refresh(); }
+    async function recordSampleKPI() {
+      const val = 115 + Math.floor(Math.random() * 25);
+      await callMCP('SIM', 'sim.record_kpi', { project_id: projectId, session_id: 'ui-live', metric: 'uph', val });
+      refresh();
     }
 
     async function stepDesignAdd() {
@@ -252,6 +532,19 @@
         patch: { stroke_mm: 80, position_mm: [250, 200, 0], cable_est_m: 4.2 }
       });
     }
+    async function stepCAESolve(sf) {
+      await callMCP('cae', 'twin.patch_layer', {
+        project_id: projectId, entity_uid: 'ent:cyl_stopper_01',
+        patch: { safety_factor: sf, verdict: sf >= 2.0 ? 'pass' : 'fail' }
+      });
+      if (sf < 2.0) {
+        await callMCP('cae', 'workflow.open_ncr', {
+          project_id: projectId, kind: 'NCR', severity: 'blocker', to_dept: 'DESIGN',
+          target_entity: 'ent:cyl_stopper_01', title: `안전율 ${sf} 기준(2.0) 미달`
+        });
+      }
+      refresh();
+    }
     async function wireEntity(uid) {
       await callMCP('elec', 'twin.patch_layer', {
         project_id: projectId, entity_uid: uid,
@@ -259,7 +552,7 @@
       });
     }
     async function stepElecWire() {
-      const ctx = await (await fetch(`/api/projects/${projectId}/context`)).json();
+      const ctx = await (await apiFetch(`/api/projects/${projectId}/context`)).json();
       for (const u of (ctx.unwired_devices || [])) await wireEntity(u.uid);
     }
     async function stepProgBind() {
@@ -283,15 +576,10 @@
     }
 
     async function boot() {
+      renderDeptTabs();
+      await checkAuth();
       await refresh();
-      const es = new EventSource(`/api/projects/${projectId}/events?last_seq=0`);
-      es.onopen = () => { document.getElementById('sse-badge').textContent = 'SSE Live'; };
-      es.onmessage = (e) => {
-        const ev = JSON.parse(e.data);
-        appendFeed(ev);
-        refresh();
-      };
-      es.onerror = () => { document.getElementById('sse-badge').textContent = 'SSE Reconnecting…'; };
+      connectSSE();
     }
     boot();
   </script>

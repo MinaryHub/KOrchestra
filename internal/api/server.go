@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/MinaryHub/KOrchestra/internal/agentbridge"
+	"github.com/MinaryHub/KOrchestra/internal/auth"
 	"github.com/MinaryHub/KOrchestra/internal/mcp"
 	"github.com/MinaryHub/KOrchestra/internal/store"
 	"github.com/MinaryHub/KOrchestra/internal/syncbus"
@@ -16,19 +17,22 @@ import (
 	"github.com/knoxxr/bangdb/httpapi"
 )
 
-// Server wires HTTP REST, SSE Live Sync Bus, KAgent Bridge Broker, Auto-Sync Engine, Virtual MCP Hub, BangDB httpapi, and the embedded dashboard.
+// Server wires HTTP REST, SSE Live Sync Bus, KAgent Bridge Broker, Auto-Sync Engine,
+// Department Bearer Token Auth, Virtual MCP Hub, BangDB httpapi, and the embedded dashboard.
 type Server struct {
 	Store  *store.Store
 	Bus    *syncbus.Bus
 	Broker *agentbridge.Broker
 	Sync   *syncrules.Engine
+	Auth   *auth.Guard
 	MCP    *mcp.Hub
 	mux    *http.ServeMux
 }
 
-// Options configures optional server integrations (such as BangDB HTTP API auth and Auto-Sync defaults).
+// Options configures optional server integrations (auth tokens, BangDB HTTP API token, Auto-Sync defaults).
 type Options struct {
 	BangDBToken string
+	AuthTokens  map[string]string
 	AutoSync    *syncrules.Config
 }
 
@@ -47,6 +51,7 @@ func NewServer(st *store.Store, bus *syncbus.Bus, opts Options) *Server {
 		Bus:    bus,
 		Broker: broker,
 		Sync:   syncEng,
+		Auth:   auth.NewGuard(opts.AuthTokens),
 		MCP:    hub,
 		mux:    http.NewServeMux(),
 	}
@@ -58,8 +63,17 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mux.ServeHTTP(w, r)
 }
 
+func (s *Server) requireAuth(w http.ResponseWriter, r *http.Request, requiredDept string) (string, bool) {
+	dept, status, msg := s.Auth.Authorize(r, requiredDept)
+	if status != 0 {
+		writeErr(w, status, fmt.Errorf("%s", msg))
+		return "", false
+	}
+	return dept, true
+}
+
 func (s *Server) routes(opts Options) {
-	// Embedded Live Dashboard
+	// Embedded Live Dashboard (public HTML; API calls include Bearer token when auth is enabled)
 	s.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/" {
 			http.NotFound(w, r)
@@ -69,13 +83,24 @@ func (s *Server) routes(opts Options) {
 		_, _ = w.Write(web.IndexHTML)
 	})
 
-	// Health
+	// Health (always public)
 	s.mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{
-			"status":      "ok",
-			"subscribers": s.Bus.SubscriberCount(),
-			"agents":      len(s.Broker.ListAgents()),
-			"autosync":    s.Sync.Config().Enabled,
+			"status":       "ok",
+			"subscribers":  s.Bus.SubscriberCount(),
+			"agents":       len(s.Broker.ListAgents()),
+			"autosync":     s.Sync.Config().Enabled,
+			"auth_enabled": s.Auth.Enabled(),
+		})
+	})
+
+	// Auth identity probe for the dashboard UI
+	s.mux.HandleFunc("/api/auth/me", func(w http.ResponseWriter, r *http.Request) {
+		dept, ok := s.Auth.Identify(r)
+		writeJSON(w, http.StatusOK, map[string]any{
+			"auth_enabled":  s.Auth.Enabled(),
+			"authenticated": ok,
+			"dept_code":     dept,
 		})
 	})
 
@@ -86,13 +111,23 @@ func (s *Server) routes(opts Options) {
 	})
 	s.mux.Handle("/bangdb/", http.StripPrefix("/bangdb", bdbHandler))
 
-	// Virtual MCP Hub: department-scoped JSON-RPC 2.0 endpoints
+	// Virtual MCP Hub: department-scoped JSON-RPC 2.0 endpoints with per-department RBAC auth
 	for _, dept := range []string{"pm", "design", "cae", "elec", "prog", "sim", "docs"} {
-		s.mux.HandleFunc("/mcp/"+dept, s.MCP.ServeDeptHTTP(dept))
+		d := dept
+		mcpHandler := s.MCP.ServeDeptHTTP(d)
+		s.mux.HandleFunc("/mcp/"+d, func(w http.ResponseWriter, r *http.Request) {
+			if _, ok := s.requireAuth(w, r, d); !ok {
+				return
+			}
+			mcpHandler(w, r)
+		})
 	}
 
 	// Auto-Sync Orchestration Rules API
 	s.mux.HandleFunc("/api/autosync", func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := s.requireAuth(w, r, ""); !ok {
+			return
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"config":   s.Sync.Config(),
 			"outcomes": s.Sync.RecentOutcomes(25),
@@ -101,6 +136,9 @@ func (s *Server) routes(opts Options) {
 	s.mux.HandleFunc("/api/autosync/config", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if _, ok := s.requireAuth(w, r, "PM"); !ok {
 			return
 		}
 		var cfg syncrules.Config
@@ -114,6 +152,9 @@ func (s *Server) routes(opts Options) {
 
 	// KAgent workstation bridge endpoints
 	s.mux.HandleFunc("/api/agents", func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := s.requireAuth(w, r, ""); !ok {
+			return
+		}
 		writeJSON(w, http.StatusOK, s.Broker.ListAgents())
 	})
 	s.mux.HandleFunc("/api/agents/heartbeat", s.handleAgentHeartbeat)
@@ -121,6 +162,9 @@ func (s *Server) routes(opts Options) {
 
 	// Departments
 	s.mux.HandleFunc("/api/departments", func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := s.requireAuth(w, r, ""); !ok {
+			return
+		}
 		depts, err := s.Store.ListDepartments(r.Context())
 		if err != nil {
 			writeErr(w, http.StatusInternalServerError, err)
@@ -133,6 +177,9 @@ func (s *Server) routes(opts Options) {
 	s.mux.HandleFunc("/api/projects", func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet:
+			if _, ok := s.requireAuth(w, r, ""); !ok {
+				return
+			}
 			list, err := s.Store.ListProjects(r.Context())
 			if err != nil {
 				writeErr(w, http.StatusInternalServerError, err)
@@ -140,6 +187,9 @@ func (s *Server) routes(opts Options) {
 			}
 			writeJSON(w, http.StatusOK, list)
 		case http.MethodPost:
+			if _, ok := s.requireAuth(w, r, "PM"); !ok {
+				return
+			}
 			var body struct {
 				Code         string         `json:"code"`
 				Name         string         `json:"name"`
@@ -148,6 +198,10 @@ func (s *Server) routes(opts Options) {
 			}
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 				writeErr(w, http.StatusBadRequest, err)
+				return
+			}
+			if strings.TrimSpace(body.Code) == "" || strings.TrimSpace(body.Name) == "" {
+				writeErr(w, http.StatusBadRequest, fmt.Errorf("code and name are required"))
 				return
 			}
 			p, err := s.Store.CreateProject(r.Context(), body.Code, body.Name, body.GitRepo, body.Requirements)
@@ -161,11 +215,14 @@ func (s *Server) routes(opts Options) {
 		}
 	})
 
-	// Project sub-routes: /api/projects/{id}/context, /events, /delta, /entities
+	// Project sub-routes: /api/projects/{id}/context, /events, /delta, /entities, /autosync, /kpi, /audit
 	s.mux.HandleFunc("/api/projects/", s.handleProjectSubroute)
 }
 
 func (s *Server) handleProjectSubroute(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireAuth(w, r, ""); !ok {
+		return
+	}
 	rest := strings.TrimPrefix(r.URL.Path, "/api/projects/")
 	parts := strings.Split(strings.Trim(rest, "/"), "/")
 	if len(parts) < 2 {
@@ -203,6 +260,34 @@ func (s *Server) handleProjectSubroute(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, deltas)
+
+	case "kpi":
+		metric := r.URL.Query().Get("metric")
+		if metric == "" {
+			metric = "uph"
+		}
+		bucketMS, _ := strconv.ParseInt(r.URL.Query().Get("bucket_ms"), 10, 64)
+		if bucketMS <= 0 {
+			bucketMS = 60_000
+		}
+		buckets, err := s.Store.QueryKPIBuckets(r.Context(), projectID, metric, bucketMS)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, buckets)
+
+	case "audit":
+		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+		if limit <= 0 || limit > 200 {
+			limit = 30
+		}
+		events, err := s.Store.QueryRecentJobEvents(r.Context(), projectID, limit)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, events)
 
 	case "events":
 		s.handleSSE(w, r, projectID)
@@ -250,7 +335,6 @@ func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request, projectID int
 		}
 	}
 
-	// Send initial comment so clients open immediately.
 	fmt.Fprintf(w, ": connected project=%d\n\n", projectID)
 	flusher.Flush()
 
@@ -287,6 +371,9 @@ func (s *Server) handleAgentHeartbeat(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, fmt.Errorf("agent_id and dept_code are required"))
 		return
 	}
+	if _, ok := s.requireAuth(w, r, reg.DeptCode); !ok {
+		return
+	}
 	if reg.MemberID == 0 {
 		if m, err := s.Store.GetDefaultMemberForDept(r.Context(), strings.ToUpper(reg.DeptCode)); err == nil {
 			reg.MemberID = m.ID
@@ -296,7 +383,6 @@ func (s *Server) handleAgentHeartbeat(w http.ResponseWriter, r *http.Request) {
 		reg.Status = "online"
 	}
 
-	// Persist live workstation presence in BangDB USING memory table (agent_presence).
 	appNames := make([]string, 0, len(reg.Apps))
 	for _, a := range reg.Apps {
 		appNames = append(appNames, fmt.Sprintf("%s(%s:%d)", a.Name, a.Transport, len(a.Tools)))
@@ -309,6 +395,9 @@ func (s *Server) handleAgentHeartbeat(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAgentSubroute(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireAuth(w, r, ""); !ok {
+		return
+	}
 	rest := strings.TrimPrefix(r.URL.Path, "/api/agents/")
 	parts := strings.Split(strings.Trim(rest, "/"), "/")
 	if len(parts) < 2 {

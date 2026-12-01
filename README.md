@@ -28,21 +28,29 @@ go test -v -race ./...
 # 2. 데모 프로젝트 포함 중앙 Hub 실행 (Auto-Sync 기본 ON)
 go run ./cmd/korchestra -demo -addr 127.0.0.1:8070
 
+# 2-b. 팀 운영 모드 (부서별 Bearer 토큰 자동 발급 + HTTPS 선택)
+go run ./cmd/korchestra -demo -auth-auto -addr 0.0.0.0:8070
+# 또는 직접 지정: -auth-tokens "PM=pm-sec,DESIGN=des-sec,ELEC=elec-sec" -tls-cert cert.pem -tls-key key.pem
+
 # 3. 부서 PC에서 KAgent 실행 (로컬 stdio / HTTP MCP 앱을 중앙 Hub에 연결)
-go run ./cmd/kagent -config kagent.example.json
+go run ./cmd/kagent -config kagent.example.json -token "<dept-token>"
 # 또는 CLI 플래그로 바로 연결:
-go run ./cmd/kagent -hub http://127.0.0.1:8070 -dept DESIGN -project 1 \
+go run ./cmd/kagent -hub http://127.0.0.1:8070 -token "<dept-token>" -dept DESIGN -project 1 \
   -stdio kreate=/path/to/kreate-mcp \
   -http robot-emulator=http://127.0.0.1:3000/mcp
 ```
 
 실행 후 접속 주소:
-- **실시간 부서 관제 대시보드**: `http://127.0.0.1:8070/`
+- **실시간 부서 관제 대시보드**: `http://127.0.0.1:8070/` (프로젝트 생성·전환, 부서별 탭, Orphan/Re-bind, ECO/NCR, Stage-Gate 승인, UPH KPI 차트, BangDB 감사 로그)
 - **BangDB HTTP API / 웹 콘솔 (BangDB Manager 연동)**: `http://127.0.0.1:8070/bangdb/`
 - **부서별 Virtual MCP 엔드포인트**: `POST http://127.0.0.1:8070/mcp/{pm|design|cae|elec|prog|sim|docs}`
   - 연결된 `KAgent`의 로컬 앱 도구가 `app.<앱이름>.<도구이름>` 형태로 해당 부서 스코프에 자동 등록됩니다.
 - **KAgent 연동 API**: `GET /api/agents`, `POST /api/agents/heartbeat`, `GET /api/agents/{id}/commands` (SSE), `POST /api/agents/{id}/results`
-- **Auto-Sync API**: `GET /api/autosync`, `POST /api/autosync/config`, `POST /api/projects/{id}/autosync`
+- **Auto-Sync & 텔레메트리 API**: `GET /api/autosync`, `POST /api/autosync/config`, `POST /api/projects/{id}/autosync`, `GET /api/projects/{id}/kpi`, `GET /api/projects/{id}/audit`
+
+## 크로스플랫폼 릴리스
+
+`v*` 태그를 푸시하면 [release.yml](.github/workflows/release.yml)이 테스트 통과 후 Windows(amd64 `.zip`) · Linux(amd64/arm64 `.tar.gz`) · macOS(arm64/amd64 `.tar.gz`)용 `korchestra` + `kagent` 바이너리와 `SHA256SUMS.txt`를 GitHub Release에 자동 첨부합니다.
 
 ## 설계 및 타 앱 연동 문서
 

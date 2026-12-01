@@ -3,27 +3,43 @@ package main
 import (
 	"context"
 	"flag"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
 	"os/signal"
+	"sort"
 	"syscall"
 	"time"
 
 	"github.com/MinaryHub/KOrchestra/internal/api"
+	"github.com/MinaryHub/KOrchestra/internal/auth"
 	"github.com/MinaryHub/KOrchestra/internal/store"
 	"github.com/MinaryHub/KOrchestra/internal/syncbus"
 	"github.com/MinaryHub/KOrchestra/internal/syncrules"
 )
 
+var version = "dev"
+
 func main() {
+	showVer := flag.Bool("version", false, "Print korchestra version and exit")
 	dbPath := flag.String("db", "korchestra.db", "BangDB file path (or :memory:)")
 	addr := flag.String("addr", "127.0.0.1:8070", "HTTP listen address")
+	tlsCert := flag.String("tls-cert", "", "Optional TLS certificate PEM file (enables HTTPS)")
+	tlsKey := flag.String("tls-key", "", "Optional TLS private key PEM file (enables HTTPS)")
 	bangdbToken := flag.String("bangdb-token", "", "Optional Bearer token for /bangdb/ HTTP API")
+	authTokens := flag.String("auth-tokens", "", "Department Bearer tokens: PM=sec1,DESIGN=sec2,ELEC=sec3,...")
+	authFile := flag.String("auth-file", "", "Optional JSON file mapping DEPT -> Bearer token")
+	authAuto := flag.Bool("auth-auto", false, "Generate and print random department Bearer tokens on startup")
 	demo := flag.Bool("demo", false, "Seed a sample multi-department automation cell project if none exists")
 	autoSync := flag.Bool("autosync", true, "Enable live Auto-Sync Rules (DESIGN -> PanelCraft AI / KYNEX)")
 	pcProject := flag.String("panelcraft-project", "", "Optional target PanelCraft AI project ID (auto-discovers if empty)")
 	flag.Parse()
+
+	if *showVer {
+		fmt.Printf("korchestra %s\n", version)
+		return
+	}
 
 	ctx, cancelRun := context.WithCancel(context.Background())
 	defer cancelRun()
@@ -45,12 +61,36 @@ func main() {
 		}
 	}
 
+	tokens := make(map[string]string)
+	if *authAuto {
+		tokens = auth.GenerateDefaultTokens()
+	}
+	if *authFile != "" {
+		loaded, err := auth.LoadTokenFile(*authFile)
+		if err != nil {
+			log.Fatalf("load auth file: %v", err)
+		}
+		for k, v := range loaded {
+			tokens[k] = v
+		}
+	}
+	if *authTokens != "" {
+		parsed, err := auth.ParseTokenSpec(*authTokens)
+		if err != nil {
+			log.Fatalf("parse auth tokens: %v", err)
+		}
+		for k, v := range parsed {
+			tokens[k] = v
+		}
+	}
+
 	syncCfg := syncrules.DefaultConfig()
 	syncCfg.Enabled = *autoSync
 	syncCfg.PanelCraftProjectID = *pcProject
 
 	apiSrv := api.NewServer(st, bus, api.Options{
 		BangDBToken: *bangdbToken,
+		AuthTokens:  tokens,
 		AutoSync:    &syncCfg,
 	})
 	apiSrv.Sync.Start(ctx)
@@ -60,13 +100,36 @@ func main() {
 		Handler: apiSrv,
 	}
 
+	scheme := "http"
+	if *tlsCert != "" && *tlsKey != "" {
+		scheme = "https"
+	}
+
 	go func() {
-		log.Printf("KOrchestra Live Hub listening on http://%s (db=%s, autosync=%v)", *addr, *dbPath, *autoSync)
-		log.Printf("  Dashboard : http://%s/", *addr)
-		log.Printf("  BangDB API: http://%s/bangdb/", *addr)
-		log.Printf("  MCP Hub   : http://%s/mcp/{pm|design|cae|elec|prog|sim|docs}", *addr)
-		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			log.Fatalf("listen: %v", err)
+		log.Printf("KOrchestra Live Hub %s listening on %s://%s (db=%s, autosync=%v, auth=%v)",
+			version, scheme, *addr, *dbPath, *autoSync, len(tokens) > 0)
+		log.Printf("  Dashboard : %s://%s/", scheme, *addr)
+		log.Printf("  BangDB API: %s://%s/bangdb/", scheme, *addr)
+		log.Printf("  MCP Hub   : %s://%s/mcp/{pm|design|cae|elec|prog|sim|docs}", scheme, *addr)
+		if *authAuto {
+			keys := make([]string, 0, len(tokens))
+			for k := range tokens {
+				keys = append(keys, k)
+			}
+			sort.Strings(keys)
+			log.Printf("  Generated Department Bearer Tokens:")
+			for _, k := range keys {
+				log.Printf("    %-6s = %s", k, tokens[k])
+			}
+		}
+		var listenErr error
+		if scheme == "https" {
+			listenErr = srv.ListenAndServeTLS(*tlsCert, *tlsKey)
+		} else {
+			listenErr = srv.ListenAndServe()
+		}
+		if listenErr != nil && listenErr != http.ErrServerClosed {
+			log.Fatalf("listen: %v", listenErr)
 		}
 	}()
 
@@ -93,7 +156,6 @@ func seedDemoProject(ctx context.Context, st *store.Store, bus *syncbus.Bus) err
 		return err
 	}
 
-	// Design places PLC panel + Stopper Cylinder #1 (Zero-Copy entities)
 	for _, req := range []store.PatchLayerRequest{
 		{
 			ProjectID: prj.ID, EntityUID: "ent:plc_panel_01", Kind: "panel", DisplayName: "메인 제어반 (vPLC)",

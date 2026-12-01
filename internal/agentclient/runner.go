@@ -20,6 +20,7 @@ import (
 // Config configures a KAgent daemon running on a department workstation.
 type Config struct {
 	HubURL            string        `json:"hub_url"`
+	HubToken          string        `json:"hub_token,omitempty"` // optional Bearer token for authenticated KOrchestra Hubs
 	AgentID           string        `json:"agent_id"`
 	DeptCode          string        `json:"dept_code"`
 	ProjectID         int64         `json:"project_id"`
@@ -40,6 +41,12 @@ type Agent struct {
 	mu       sync.Mutex
 	appsSnap []agentbridge.DiscoveredApp
 	lastSeq  int64
+}
+
+func (a *Agent) attachAuth(req *http.Request) {
+	if a.cfg.HubToken != "" {
+		req.Header.Set("Authorization", "Bearer "+a.cfg.HubToken)
+	}
 }
 
 // New creates a KAgent with configured local MCP clients.
@@ -125,6 +132,7 @@ func (a *Agent) SendHeartbeat(ctx context.Context) error {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	a.attachAuth(req)
 	resp, err := a.http.Do(req)
 	if err != nil {
 		return err
@@ -195,6 +203,7 @@ func (a *Agent) runCommandLoop(ctx context.Context) {
 		if err != nil {
 			return
 		}
+		a.attachAuth(req)
 		resp, err := streamClient.Do(req)
 		if err != nil {
 			select {
@@ -261,6 +270,7 @@ func (a *Agent) executeCommand(ctx context.Context, cmd agentbridge.Command) {
 		return
 	}
 	req.Header.Set("Content-Type", "application/json")
+	a.attachAuth(req)
 	if resp, err := a.http.Do(req); err == nil {
 		resp.Body.Close()
 	}
@@ -281,6 +291,7 @@ func (a *Agent) runTwinSyncLoop(ctx context.Context) {
 		if err != nil {
 			return
 		}
+		a.attachAuth(req)
 		resp, err := streamClient.Do(req)
 		if err != nil {
 			select {
