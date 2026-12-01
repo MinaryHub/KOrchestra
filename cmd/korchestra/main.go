@@ -13,6 +13,7 @@ import (
 	"github.com/MinaryHub/KOrchestra/internal/api"
 	"github.com/MinaryHub/KOrchestra/internal/store"
 	"github.com/MinaryHub/KOrchestra/internal/syncbus"
+	"github.com/MinaryHub/KOrchestra/internal/syncrules"
 )
 
 func main() {
@@ -20,9 +21,13 @@ func main() {
 	addr := flag.String("addr", "127.0.0.1:8070", "HTTP listen address")
 	bangdbToken := flag.String("bangdb-token", "", "Optional Bearer token for /bangdb/ HTTP API")
 	demo := flag.Bool("demo", false, "Seed a sample multi-department automation cell project if none exists")
+	autoSync := flag.Bool("autosync", true, "Enable live Auto-Sync Rules (DESIGN -> PanelCraft AI / KYNEX)")
+	pcProject := flag.String("panelcraft-project", "", "Optional target PanelCraft AI project ID (auto-discovers if empty)")
 	flag.Parse()
 
-	ctx := context.Background()
+	ctx, cancelRun := context.WithCancel(context.Background())
+	defer cancelRun()
+
 	st, err := store.Open(ctx, *dbPath)
 	if err != nil {
 		log.Fatalf("store open: %v", err)
@@ -40,13 +45,23 @@ func main() {
 		}
 	}
 
+	syncCfg := syncrules.DefaultConfig()
+	syncCfg.Enabled = *autoSync
+	syncCfg.PanelCraftProjectID = *pcProject
+
+	apiSrv := api.NewServer(st, bus, api.Options{
+		BangDBToken: *bangdbToken,
+		AutoSync:    &syncCfg,
+	})
+	apiSrv.Sync.Start(ctx)
+
 	srv := &http.Server{
 		Addr:    *addr,
-		Handler: api.NewServer(st, bus, api.Options{BangDBToken: *bangdbToken}),
+		Handler: apiSrv,
 	}
 
 	go func() {
-		log.Printf("KOrchestra Live Hub listening on http://%s (db=%s)", *addr, *dbPath)
+		log.Printf("KOrchestra Live Hub listening on http://%s (db=%s, autosync=%v)", *addr, *dbPath, *autoSync)
 		log.Printf("  Dashboard : http://%s/", *addr)
 		log.Printf("  BangDB API: http://%s/bangdb/", *addr)
 		log.Printf("  MCP Hub   : http://%s/mcp/{pm|design|cae|elec|prog|sim|docs}", *addr)
@@ -58,6 +73,7 @@ func main() {
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
 	<-sig
+	cancelRun()
 	shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(shutCtx)

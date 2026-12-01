@@ -16,15 +16,16 @@
   - `USING memory` — 부서 PC 에이전트(`KAgent`) 실시간 접속 상태·편집 락
   - `USING timeseries` + `time_bucket()` — 가상 시운전 KPI·PLC 신호 파형·MCP 감사 로그
   - `httpapi.New` 마운트 (`/bangdb/`) — **BangDB Manager** 즉시 연결
+- **자동 연동 엔진 (Auto-Sync Rules)**: `layer:mech`(설계) 변경 감지 시 연결된 **`PanelCraft AI`** (`add_load_unit` → `get_bom_and_io_schedule` → `run_engineering_verification` → `layer:elec` 자동 반영 + ERC 오류 시 NCR 자동 발행) 및 **`KYNEX`** (`place_equipment` / `move_equipment` / `remove_equipment` → `layer:sim` + KPI 시계열 + 충돌 시 ECO 자동 발행)를 파일 복사 없이 자동 오케스트레이션
 - **안전장치**: Soft Orphan & Re-bind(기구 삭제 시 전장·제어 데이터 보존 후 재연결), 파일 복사 없는 `seq` 체크포인트
 
 ## 빠른 실행
 
 ```bash
-# 1. 단위 및 전 부서 + KAgent E2E 통합 테스트
+# 1. 단위 및 전 부서 + KAgent + Auto-Sync E2E 통합 테스트
 go test -v -race ./...
 
-# 2. 데모 프로젝트 포함 중앙 Hub 실행
+# 2. 데모 프로젝트 포함 중앙 Hub 실행 (Auto-Sync 기본 ON)
 go run ./cmd/korchestra -demo -addr 127.0.0.1:8070
 
 # 3. 부서 PC에서 KAgent 실행 (로컬 stdio / HTTP MCP 앱을 중앙 Hub에 연결)
@@ -41,6 +42,7 @@ go run ./cmd/kagent -hub http://127.0.0.1:8070 -dept DESIGN -project 1 \
 - **부서별 Virtual MCP 엔드포인트**: `POST http://127.0.0.1:8070/mcp/{pm|design|cae|elec|prog|sim|docs}`
   - 연결된 `KAgent`의 로컬 앱 도구가 `app.<앱이름>.<도구이름>` 형태로 해당 부서 스코프에 자동 등록됩니다.
 - **KAgent 연동 API**: `GET /api/agents`, `POST /api/agents/heartbeat`, `GET /api/agents/{id}/commands` (SSE), `POST /api/agents/{id}/results`
+- **Auto-Sync API**: `GET /api/autosync`, `POST /api/autosync/config`, `POST /api/projects/{id}/autosync`
 
 ## 설계 및 타 앱 연동 문서
 

@@ -99,6 +99,11 @@
       </div>
 
       <div class="card">
+        <h2>자동 연동 엔진 (Auto-Sync) <button onclick="runAutoSyncNow()" style="padding:3px 8px;font-size:11px">지금 동기화</button></h2>
+        <div id="autosync"><span style="color:var(--muted);font-size:12px">실행 기록 없음</span></div>
+      </div>
+
+      <div class="card">
         <h2>실시간 패치 스트림 (SSE · BangDB timeseries)</h2>
         <div class="feed" id="feed"></div>
       </div>
@@ -130,6 +135,11 @@
       return json;
     }
 
+    async function runAutoSyncNow() {
+      await fetch(`/api/projects/${projectId}/autosync`, { method: 'POST' });
+      await refresh();
+    }
+
     async function refresh() {
       const prjs = await (await fetch('/api/projects')).json();
       if (!prjs || !prjs.length) return;
@@ -138,15 +148,27 @@
       document.getElementById('prj-badge').textContent = `${prj.code} · ${prj.name}`;
       document.getElementById('seq-badge').textContent = `seq: ${prj.latest_seq}`;
 
-      const [ctx, agents] = await Promise.all([
+      const [ctx, agents, autosync] = await Promise.all([
         fetch(`/api/projects/${projectId}/context`).then(r => r.json()),
-        fetch('/api/agents').then(r => r.json())
+        fetch('/api/agents').then(r => r.json()),
+        fetch('/api/autosync').then(r => r.json())
       ]);
       renderEntities(ctx.entities || []);
       renderGaps(ctx.unwired_devices || []);
       renderCRs(ctx.change_requests || []);
       renderGates(ctx.stage_gates || []);
       renderAgents(agents || []);
+      renderAutoSync(autosync || {});
+    }
+
+    function renderAutoSync(data) {
+      const el = document.getElementById('autosync');
+      const list = (data.outcomes || []).slice(0, 6);
+      if (!list.length) {
+        el.innerHTML = `<span style="color:var(--muted);font-size:12px">상태: ${data.config?.enabled ? 'ON' : 'OFF'} · PanelCraft/KYNEX 연결 시 자동 실행</span>`;
+        return;
+      }
+      el.innerHTML = list.map(o => `<div class="feed-row"><span class="badge ${o.ok ? 'active' : (o.skipped ? '' : 'orphaned')}">${o.rule}</span> ${o.summary || o.error}</div>`).join('');
     }
 
     function renderAgents(list) {

@@ -11,22 +11,25 @@ import (
 	"github.com/MinaryHub/KOrchestra/internal/mcp"
 	"github.com/MinaryHub/KOrchestra/internal/store"
 	"github.com/MinaryHub/KOrchestra/internal/syncbus"
+	"github.com/MinaryHub/KOrchestra/internal/syncrules"
 	"github.com/MinaryHub/KOrchestra/internal/web"
 	"github.com/knoxxr/bangdb/httpapi"
 )
 
-// Server wires HTTP REST, SSE Live Sync Bus, KAgent Bridge Broker, Virtual MCP Hub, BangDB httpapi, and the embedded dashboard.
+// Server wires HTTP REST, SSE Live Sync Bus, KAgent Bridge Broker, Auto-Sync Engine, Virtual MCP Hub, BangDB httpapi, and the embedded dashboard.
 type Server struct {
 	Store  *store.Store
 	Bus    *syncbus.Bus
 	Broker *agentbridge.Broker
+	Sync   *syncrules.Engine
 	MCP    *mcp.Hub
 	mux    *http.ServeMux
 }
 
-// Options configures optional server integrations (such as BangDB HTTP API auth).
+// Options configures optional server integrations (such as BangDB HTTP API auth and Auto-Sync defaults).
 type Options struct {
 	BangDBToken string
+	AutoSync    *syncrules.Config
 }
 
 // NewServer constructs a KOrchestra HTTP handler ready for net/http or httptest.
@@ -34,10 +37,16 @@ func NewServer(st *store.Store, bus *syncbus.Bus, opts Options) *Server {
 	broker := agentbridge.NewBroker()
 	hub := mcp.NewHub(st, bus)
 	hub.SetBroker(broker)
+	syncCfg := syncrules.DefaultConfig()
+	if opts.AutoSync != nil {
+		syncCfg = *opts.AutoSync
+	}
+	syncEng := syncrules.New(st, bus, broker, syncCfg)
 	s := &Server{
 		Store:  st,
 		Bus:    bus,
 		Broker: broker,
+		Sync:   syncEng,
 		MCP:    hub,
 		mux:    http.NewServeMux(),
 	}
@@ -66,6 +75,7 @@ func (s *Server) routes(opts Options) {
 			"status":      "ok",
 			"subscribers": s.Bus.SubscriberCount(),
 			"agents":      len(s.Broker.ListAgents()),
+			"autosync":    s.Sync.Config().Enabled,
 		})
 	})
 
@@ -80,6 +90,27 @@ func (s *Server) routes(opts Options) {
 	for _, dept := range []string{"pm", "design", "cae", "elec", "prog", "sim", "docs"} {
 		s.mux.HandleFunc("/mcp/"+dept, s.MCP.ServeDeptHTTP(dept))
 	}
+
+	// Auto-Sync Orchestration Rules API
+	s.mux.HandleFunc("/api/autosync", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"config":   s.Sync.Config(),
+			"outcomes": s.Sync.RecentOutcomes(25),
+		})
+	})
+	s.mux.HandleFunc("/api/autosync/config", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		var cfg syncrules.Config
+		if err := json.NewDecoder(r.Body).Decode(&cfg); err != nil {
+			writeErr(w, http.StatusBadRequest, err)
+			return
+		}
+		s.Sync.UpdateConfig(cfg)
+		writeJSON(w, http.StatusOK, s.Sync.Config())
+	})
 
 	// KAgent workstation bridge endpoints
 	s.mux.HandleFunc("/api/agents", func(w http.ResponseWriter, r *http.Request) {
@@ -175,6 +206,14 @@ func (s *Server) handleProjectSubroute(w http.ResponseWriter, r *http.Request) {
 
 	case "events":
 		s.handleSSE(w, r, projectID)
+
+	case "autosync":
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		outcomes := s.Sync.ReconcileProject(r.Context(), projectID)
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "outcomes": outcomes})
 
 	default:
 		http.NotFound(w, r)
