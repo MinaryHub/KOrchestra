@@ -20,9 +20,23 @@ type Store struct {
 	db *bangdb.DB
 }
 
+// OpenOptions configures optional BangDB storage features such as AES-256-XTS encryption.
+type OpenOptions struct {
+	EncryptionKey []byte // optional 32-byte AES-256-XTS key
+}
+
 // Open opens (or creates) a BangDB database at path (or ":memory:") and runs migrations.
 func Open(ctx context.Context, path string) (*Store, error) {
-	db, err := bangdb.Open(path)
+	return OpenWithOptions(ctx, path, OpenOptions{})
+}
+
+// OpenWithOptions opens BangDB with optional AES-256-XTS encryption and runs migrations.
+func OpenWithOptions(ctx context.Context, path string, opts OpenOptions) (*Store, error) {
+	var bOpts *bangdb.Options
+	if len(opts.EncryptionKey) > 0 {
+		bOpts = &bangdb.Options{EncryptionKey: opts.EncryptionKey}
+	}
+	db, err := bangdb.OpenWithOptions(path, bOpts)
 	if err != nil {
 		return nil, fmt.Errorf("open bangdb: %w", err)
 	}
@@ -31,6 +45,11 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		return nil, fmt.Errorf("migrate bangdb: %w", err)
 	}
 	return &Store{db: db}, nil
+}
+
+// Backup writes a consistent online snapshot of BangDB to destPath without downtime.
+func (s *Store) Backup(ctx context.Context, destPath string) error {
+	return s.db.BackupContext(ctx, destPath)
 }
 
 // DB exposes the underlying *bangdb.DB (e.g. for httpapi.New or replication.NewPrimary).

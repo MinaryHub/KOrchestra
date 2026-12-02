@@ -558,6 +558,55 @@ func (s *Store) QueryRecentJobEvents(ctx context.Context, projectID int64, limit
 	return out, rows.Err()
 }
 
+// PLCSignalPoint is one timestamped I/O waveform sample from plc_signal_ts (KScope).
+type PLCSignalPoint struct {
+	TS        int64   `json:"ts"`
+	SessionID string  `json:"session_id"`
+	TagName   string  `json:"tag_name"`
+	Val       float64 `json:"val"`
+}
+
+// QueryPLCSignals returns recent virtual commissioning I/O signal samples from BangDB USING timeseries.
+func (s *Store) QueryPLCSignals(ctx context.Context, projectID int64, tagName string, limit int) ([]PLCSignalPoint, error) {
+	if limit <= 0 || limit > 2000 {
+		limit = 200
+	}
+	var rows *bangdb.Rows
+	var err error
+	if tagName != "" {
+		rows, err = s.db.QueryContext(ctx, `
+			SELECT ts, session_id, tag_name, val
+			  FROM plc_signal_ts
+			 WHERE project_id = ? AND tag_name = ?
+			 ORDER BY ts DESC
+			 LIMIT ?`, projectID, tagName, limit)
+	} else {
+		rows, err = s.db.QueryContext(ctx, `
+			SELECT ts, session_id, tag_name, val
+			  FROM plc_signal_ts
+			 WHERE project_id = ?
+			 ORDER BY ts DESC
+			 LIMIT ?`, projectID, limit)
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []PLCSignalPoint
+	for rows.Next() {
+		var pt PLCSignalPoint
+		if err := rows.Scan(&pt.TS, &pt.SessionID, &pt.TagName, &pt.Val); err != nil {
+			return nil, err
+		}
+		out = append(out, pt)
+	}
+	// Reverse to chronological ascending order for waveform plotting.
+	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
+		out[i], out[j] = out[j], out[i]
+	}
+	return out, rows.Err()
+}
+
 // BuildLiveReportContext compiles a zero-copy, always-fresh JSON context for Kite-Writer
 // combining project metadata, composed entities (all layers), unwired gaps, ECO/NCRs, and Stage-Gates.
 func (s *Store) BuildLiveReportContext(ctx context.Context, projectID int64) (map[string]any, error) {

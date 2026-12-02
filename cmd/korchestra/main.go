@@ -2,12 +2,14 @@ package main
 
 import (
 	"context"
+	"encoding/hex"
 	"flag"
 	"fmt"
 	"log"
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"sort"
 	"syscall"
 	"time"
@@ -17,6 +19,7 @@ import (
 	"github.com/MinaryHub/KOrchestra/internal/store"
 	"github.com/MinaryHub/KOrchestra/internal/syncbus"
 	"github.com/MinaryHub/KOrchestra/internal/syncrules"
+	"github.com/knoxxr/bangdb/replication"
 )
 
 var version = "dev"
@@ -24,6 +27,11 @@ var version = "dev"
 func main() {
 	showVer := flag.Bool("version", false, "Print korchestra version and exit")
 	dbPath := flag.String("db", "korchestra.db", "BangDB file path (or :memory:)")
+	dbKeyEnv := flag.String("db-key-env", "", "Optional env var holding 64-char hex (32-byte) AES-256-XTS encryption key")
+	backupDir := flag.String("backup-dir", "", "Optional directory for periodic online BangDB backups")
+	backupEvery := flag.Duration("backup-interval", 24*time.Hour, "Interval for periodic online BangDB backups")
+	replicaListen := flag.String("replica-listen", "", "Optional TCP address to serve BangDB WAL replication (e.g. :7070)")
+	replicaToken := flag.String("replica-token", "", "Shared secret token for BangDB replication")
 	addr := flag.String("addr", "127.0.0.1:8070", "HTTP listen address")
 	tlsCert := flag.String("tls-cert", "", "Optional TLS certificate PEM file (enables HTTPS)")
 	tlsKey := flag.String("tls-key", "", "Optional TLS private key PEM file (enables HTTPS)")
@@ -32,7 +40,7 @@ func main() {
 	authFile := flag.String("auth-file", "", "Optional JSON file mapping DEPT -> Bearer token")
 	authAuto := flag.Bool("auth-auto", false, "Generate and print random department Bearer tokens on startup")
 	demo := flag.Bool("demo", false, "Seed a sample multi-department automation cell project if none exists")
-	autoSync := flag.Bool("autosync", true, "Enable live Auto-Sync Rules (DESIGN -> PanelCraft AI / KYNEX)")
+	autoSync := flag.Bool("autosync", true, "Enable live Auto-Sync Rules (DESIGN -> PanelCraft AI / KStruct / KYNEX -> Control)")
 	pcProject := flag.String("panelcraft-project", "", "Optional target PanelCraft AI project ID (auto-discovers if empty)")
 	flag.Parse()
 
@@ -44,11 +52,54 @@ func main() {
 	ctx, cancelRun := context.WithCancel(context.Background())
 	defer cancelRun()
 
-	st, err := store.Open(ctx, *dbPath)
+	var openOpts store.OpenOptions
+	if *dbKeyEnv != "" {
+		rawHex := os.Getenv(*dbKeyEnv)
+		key, err := hex.DecodeString(rawHex)
+		if err != nil || len(key) != 32 {
+			log.Fatalf("env %s must contain 64 hex chars (32-byte AES-256-XTS key)", *dbKeyEnv)
+		}
+		openOpts.EncryptionKey = key
+	}
+
+	st, err := store.OpenWithOptions(ctx, *dbPath, openOpts)
 	if err != nil {
 		log.Fatalf("store open: %v", err)
 	}
 	defer st.Close()
+
+	if *replicaListen != "" {
+		primary := replication.NewPrimary(st.DB(), replication.PrimaryOptions{Token: *replicaToken})
+		go func() {
+			log.Printf("BangDB Replication Primary listening on %s", *replicaListen)
+			if err := primary.ListenAndServe(*replicaListen); err != nil {
+				log.Printf("replication primary stopped: %v", err)
+			}
+		}()
+	}
+
+	if *backupDir != "" && *backupEvery > 0 {
+		if err := os.MkdirAll(*backupDir, 0o750); err != nil {
+			log.Fatalf("create backup-dir: %v", err)
+		}
+		go func() {
+			t := time.NewTicker(*backupEvery)
+			defer t.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case now := <-t.C:
+					dest := filepath.Join(*backupDir, fmt.Sprintf("korchestra-%s.db", now.Format("20060102-150405")))
+					if err := st.Backup(ctx, dest); err != nil {
+						log.Printf("online backup error: %v", err)
+					} else {
+						log.Printf("online backup saved: %s", dest)
+					}
+				}
+			}
+		}()
+	}
 
 	if err := st.SeedDefaultOrg(ctx); err != nil {
 		log.Fatalf("seed org: %v", err)

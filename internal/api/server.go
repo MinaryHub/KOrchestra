@@ -150,6 +150,30 @@ func (s *Server) routes(opts Options) {
 		writeJSON(w, http.StatusOK, s.Sync.Config())
 	})
 
+	// Admin online BangDB backup (PM only)
+	s.mux.HandleFunc("/api/admin/backup", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if _, ok := s.requireAuth(w, r, "PM"); !ok {
+			return
+		}
+		var body struct {
+			Dest string `json:"dest"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if strings.TrimSpace(body.Dest) == "" {
+			writeErr(w, http.StatusBadRequest, fmt.Errorf("dest path is required"))
+			return
+		}
+		if err := s.Store.Backup(r.Context(), body.Dest); err != nil {
+			writeErr(w, http.StatusInternalServerError, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "dest": body.Dest})
+	})
+
 	// KAgent workstation bridge endpoints
 	s.mux.HandleFunc("/api/agents", func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := s.requireAuth(w, r, ""); !ok {
@@ -288,6 +312,24 @@ func (s *Server) handleProjectSubroute(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, events)
+
+	case "signals":
+		tag := r.URL.Query().Get("tag")
+		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+		pts, err := s.Store.QueryPLCSignals(r.Context(), projectID, tag, limit)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, pts)
+
+	case "sync-docs":
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		outcome := s.Sync.SyncDocsToKiteWriter(r.Context(), projectID)
+		writeJSON(w, http.StatusOK, outcome)
 
 	case "events":
 		s.handleSSE(w, r, projectID)

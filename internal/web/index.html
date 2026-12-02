@@ -103,6 +103,17 @@
         <h2>시뮬레이션 UPH 시계열 추이 (BangDB time_bucket) <button class="sm" onclick="recordSampleKPI()">+ UPH 샘플 기록</button></h2>
         <div id="kpi-chart"><span style="color:var(--muted);font-size:12px">기록된 KPI 시계열 없음</span></div>
       </div>
+
+      <div class="card">
+        <h2>
+          <span>KScope — 가상 시운전 PLC I/O 파형 (BangDB plc_signal_ts)</span>
+          <span class="row">
+            <button class="sm" onclick="recordSampleSignals()">+ 파형 샘플</button>
+            <button class="sm primary" onclick="syncDocsNow()">Kite-Writer 문서 동기화</button>
+          </span>
+        </h2>
+        <div id="kscope-chart"><span style="color:var(--muted);font-size:12px">기록된 PLC 시그널 파형 없음</span></div>
+      </div>
     </section>
 
     <aside>
@@ -314,12 +325,13 @@
     async function refresh() {
       try {
         if (!(await loadProjects())) return;
-        const [ctx, agents, autosync, kpis, audits] = await Promise.all([
+        const [ctx, agents, autosync, kpis, audits, signals] = await Promise.all([
           apiFetch(`/api/projects/${projectId}/context`).then(r => r.json()),
           apiFetch('/api/agents').then(r => r.json()),
           apiFetch('/api/autosync').then(r => r.json()),
           apiFetch(`/api/projects/${projectId}/kpi?metric=uph&bucket_ms=60000`).then(r => r.json()),
-          apiFetch(`/api/projects/${projectId}/audit?limit=30`).then(r => r.json())
+          apiFetch(`/api/projects/${projectId}/audit?limit=30`).then(r => r.json()),
+          apiFetch(`/api/projects/${projectId}/signals?limit=120`).then(r => r.json())
         ]);
         document.getElementById('seq-badge').textContent = `seq: ${ctx.project?.latest_seq || 0}`;
         currentEntities = ctx.entities || [];
@@ -331,10 +343,55 @@
         renderAgents(agents || []);
         renderAutoSync(autosync || {});
         renderKPIChart(kpis || []);
+        renderKScope(signals || []);
         renderFeed();
       } catch (e) {
         console.warn(e);
       }
+    }
+
+    function renderKScope(pts) {
+      const el = document.getElementById('kscope-chart');
+      if (!pts.length) { el.innerHTML = '<span style="color:var(--muted);font-size:12px">기록된 PLC 시그널 파형 없음</span>'; return; }
+      const byTag = {};
+      for (const p of pts) { (byTag[p.tag_name] = byTag[p.tag_name] || []).push(p); }
+      const tags = Object.keys(byTag).sort();
+      const rowH = 34, w = 640, labelW = 130;
+      const h = tags.length * rowH + 12;
+      const colors = ['#38bdf8', '#facc15', '#34d399', '#a78bfa', '#f472b6'];
+      const rowsSVG = tags.map((tag, idx) => {
+        const arr = byTag[tag];
+        const yBase = 10 + idx * rowH;
+        const yLo = yBase + 22, yHi = yBase + 6;
+        const stepX = arr.length > 1 ? (w - labelW - 14) / (arr.length - 1) : 20;
+        let d = '';
+        arr.forEach((p, i) => {
+          const x = labelW + i * stepX;
+          const y = p.val > 0.5 ? yHi : yLo;
+          d += (i === 0 ? `M ${x} ${y}` : ` H ${x} V ${y}`);
+        });
+        const c = colors[idx % colors.length];
+        return `<text x="8" y="${yBase + 17}" fill="#c9d1d9" font-size="11" font-family="monospace">${tag}</text>
+                <line x1="${labelW}" y1="${yLo}" x2="${w - 8}" y2="${yLo}" stroke="#21262d" stroke-width="1"/>
+                <path d="${d}" fill="none" stroke="${c}" stroke-width="2"/>`;
+      }).join('');
+      el.innerHTML = `<svg viewBox="0 0 ${w} ${h}" style="width:100%;height:${h}px;background:#0d1117;border-radius:6px;border:1px solid var(--border)">${rowsSVG}</svg>`;
+    }
+
+    async function recordSampleSignals() {
+      const tags = ['CYL01_FWD', 'CYL01_LS_FWD', 'CONV_01_RUN'];
+      for (const tag of tags) {
+        const val = Math.random() > 0.45 ? 1 : 0;
+        await callMCP('PROG', 'sim.record_plc_signal', { project_id: projectId, session_id: 'kscope-ui', tag_name: tag, val });
+      }
+      refresh();
+    }
+
+    async function syncDocsNow() {
+      const res = await apiFetch(`/api/projects/${projectId}/sync-docs`, { method: 'POST' });
+      const data = await res.json();
+      toast(data.summary || data.error || '문서 동기화 완료', !data.ok);
+      refresh();
     }
 
     function renderEntities(list) {

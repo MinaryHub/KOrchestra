@@ -20,6 +20,9 @@ type Config struct {
 	PanelCraftApp       string `json:"panelcraft_app"`
 	PanelCraftProjectID string `json:"panelcraft_project_id,omitempty"`
 	KynexApp            string `json:"kynex_app"`
+	KStructApp          string `json:"kstruct_app"`
+	ControlApp          string `json:"control_app"`
+	KiteWriterApp       string `json:"kite_writer_app"`
 	AutoNCR             bool   `json:"auto_ncr"`
 }
 
@@ -29,6 +32,9 @@ func DefaultConfig() Config {
 		Enabled:       true,
 		PanelCraftApp: "panelcraft",
 		KynexApp:      "kynex",
+		KStructApp:    "kstruct",
+		ControlApp:    "vplc",
+		KiteWriterApp: "kite-writer",
 		AutoNCR:       true,
 	}
 }
@@ -48,7 +54,7 @@ type RuleOutcome struct {
 }
 
 // Engine listens to live Zero-Copy Twin patches on SyncBus and automatically
-// orchestrates connected external MCP apps (PanelCraft AI, KYNEX, etc.) via KAgent.
+// orchestrates connected external MCP apps (PanelCraft AI, KStruct, KYNEX, vPLC, Kite-Writer) via KAgent.
 type Engine struct {
 	store  *store.Store
 	bus    *syncbus.Bus
@@ -66,6 +72,15 @@ func New(st *store.Store, bus *syncbus.Bus, broker *agentbridge.Broker, cfg Conf
 	}
 	if cfg.KynexApp == "" {
 		cfg.KynexApp = "kynex"
+	}
+	if cfg.KStructApp == "" {
+		cfg.KStructApp = "kstruct"
+	}
+	if cfg.ControlApp == "" {
+		cfg.ControlApp = "vplc"
+	}
+	if cfg.KiteWriterApp == "" {
+		cfg.KiteWriterApp = "kite-writer"
 	}
 	return &Engine{
 		store:  st,
@@ -90,6 +105,15 @@ func (e *Engine) UpdateConfig(cfg Config) {
 	}
 	if cfg.KynexApp == "" {
 		cfg.KynexApp = e.cfg.KynexApp
+	}
+	if cfg.KStructApp == "" {
+		cfg.KStructApp = e.cfg.KStructApp
+	}
+	if cfg.ControlApp == "" {
+		cfg.ControlApp = e.cfg.ControlApp
+	}
+	if cfg.KiteWriterApp == "" {
+		cfg.KiteWriterApp = e.cfg.KiteWriterApp
 	}
 	e.cfg = cfg
 	e.mu.Unlock()
@@ -153,8 +177,8 @@ func (e *Engine) Start(ctx context.Context) {
 				if !e.Config().Enabled {
 					continue
 				}
-				// Only react to mechanical (DESIGN) changes to avoid recursive loops.
-				if ev.Layer != "mech" {
+				// React to mechanical (DESIGN) and electrical (ELEC) layers only -> guaranteed DAG, no cycles!
+				if ev.Layer != "mech" && ev.Layer != "elec" {
 					continue
 				}
 				go func(event store.TwinPatchEvent) {
@@ -170,24 +194,39 @@ func (e *Engine) Start(ctx context.Context) {
 // ProcessEvent runs all matching auto-sync rules for a single TwinPatchEvent synchronously.
 func (e *Engine) ProcessEvent(ctx context.Context, ev store.TwinPatchEvent) []RuleOutcome {
 	cfg := e.Config()
-	if !cfg.Enabled || ev.Layer != "mech" {
+	if !cfg.Enabled {
 		return nil
 	}
 
 	var results []RuleOutcome
 
-	// Rule 1: DESIGN (layer:mech) -> ELEC (PanelCraft AI MCP) -> layer:elec (+ ERC -> NCR)
-	if ev.Op == "upsert" || ev.Op == "patch" {
-		if out := e.runMechToPanelCraft(ctx, cfg, ev); out != nil {
-			e.recordOutcome(ctx, *out, "ELEC")
-			results = append(results, *out)
+	if ev.Layer == "mech" {
+		// Rule 1: DESIGN (layer:mech) -> ELEC (PanelCraft AI MCP) -> layer:elec (+ ERC -> NCR)
+		if ev.Op == "upsert" || ev.Op == "patch" {
+			if out := e.runMechToPanelCraft(ctx, cfg, ev); out != nil {
+				e.recordOutcome(ctx, *out, "ELEC")
+				results = append(results, *out)
+			}
+			// Rule 2: DESIGN (layer:mech) -> CAE (KStruct MCP) -> layer:cae (+ SF < min -> blocker NCR)
+			if out := e.runMechToKStruct(ctx, cfg, ev); out != nil {
+				e.recordOutcome(ctx, *out, "CAE")
+				results = append(results, *out)
+			}
+		}
+
+		// Rule 3: DESIGN (layer:mech) -> SIM (KYNEX MCP) -> layer:sim (+ KPI timeseries & Collision -> ECO)
+		if ev.Op == "upsert" || ev.Op == "patch" || ev.Op == "orphan" {
+			if out := e.runMechToKynex(ctx, cfg, ev); out != nil {
+				e.recordOutcome(ctx, *out, "SIM")
+				results = append(results, *out)
+			}
 		}
 	}
 
-	// Rule 2: DESIGN (layer:mech) -> SIM (KYNEX MCP) -> layer:sim (+ KPI timeseries & Collision -> ECO)
-	if ev.Op == "upsert" || ev.Op == "patch" || ev.Op == "orphan" {
-		if out := e.runMechToKynex(ctx, cfg, ev); out != nil {
-			e.recordOutcome(ctx, *out, "SIM")
+	if ev.Layer == "elec" && (ev.Op == "upsert" || ev.Op == "patch") {
+		// Rule 4: ELEC (layer:elec with PLC channels) -> PROG (layer:ctrl auto-scaffold + optional vPLC/FB sync)
+		if out := e.runElecToControl(ctx, cfg, ev); out != nil {
+			e.recordOutcome(ctx, *out, "PROG")
 			results = append(results, *out)
 		}
 	}

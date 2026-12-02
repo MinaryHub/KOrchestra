@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -26,6 +28,12 @@ func (m *multiFlag) Set(v string) error {
 }
 
 func main() {
+	// Subcommand: kagent init [-dept DESIGN] [-hub http://...] [-out kagent.json]
+	if len(os.Args) > 1 && os.Args[1] == "init" {
+		runInitWizard(os.Args[2:])
+		return
+	}
+
 	showVer := flag.Bool("version", false, "Print kagent version and exit")
 	configPath := flag.String("config", "", "Path to kagent.json configuration file")
 	hubURL := flag.String("hub", "http://127.0.0.1:8070", "KOrchestra Live Hub URL")
@@ -111,9 +119,100 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	log.Printf("KAgent starting: id=%s dept=%s hub=%s project=%d apps=%d",
-		cfg.AgentID, cfg.DeptCode, cfg.HubURL, cfg.ProjectID, len(cfg.Apps))
+	log.Printf("KAgent %s starting: id=%s dept=%s hub=%s project=%d apps=%d",
+		version, cfg.AgentID, cfg.DeptCode, cfg.HubURL, cfg.ProjectID, len(cfg.Apps))
 	if err := agent.Run(ctx); err != nil {
 		log.Fatalf("kagent exit: %v", err)
+	}
+}
+
+// runInitWizard scans PATH and sibling workspace folders for installed MinaryHub MCP apps
+// and writes a ready-to-run kagent.json configuration file.
+func runInitWizard(args []string) {
+	fs := flag.NewFlagSet("init", flag.ExitOnError)
+	hubURL := fs.String("hub", "http://127.0.0.1:8070", "KOrchestra Live Hub URL")
+	hubToken := fs.String("token", "", "Optional Bearer token for the department")
+	deptCode := fs.String("dept", "DESIGN", "Department code (DESIGN|CAE|ELEC|PROG|SIM|DOCS|PM)")
+	projectID := fs.Int64("project", 1, "Target project ID")
+	outPath := fs.String("out", "kagent.json", "Output configuration file path")
+	scanDir := fs.String("scan-dir", "..", "Parent directory to scan for sibling repos (panelcraft-ai, KStruct, etc.)")
+	_ = fs.Parse(args)
+
+	dept := strings.ToUpper(strings.TrimSpace(*deptCode))
+	host, _ := os.Hostname()
+	if host == "" {
+		host = "ws01"
+	}
+
+	var detected []agentclient.AppConfig
+	addIfFound := func(name string, binaries []string, cmdArgs []string) {
+		for _, bin := range binaries {
+			if p, err := exec.LookPath(bin); err == nil {
+				detected = append(detected, agentclient.AppConfig{
+					Name: name, Transport: "stdio", Command: p, Args: cmdArgs,
+				})
+				return
+			}
+		}
+	}
+
+	// Scan PATH executables
+	addIfFound("kreate", []string{"kreate-mcp", "kreate-mcp.exe"}, nil)
+	addIfFound("kynex", []string{"kynex", "kynex.exe"}, []string{"mcp"})
+	addIfFound("kstruct", []string{"kstruct", "kstruct.exe"}, []string{"--mcp"})
+	addIfFound("kite-writer", []string{"Kite", "Kite.exe", "kite-writer"}, []string{"--mcp"})
+
+	// Scan sibling directory for Python-based MinaryHub apps (panelcraft-ai, KStruct)
+	absScan, _ := filepath.Abs(*scanDir)
+	if _, err := os.Stat(filepath.Join(absScan, "panelcraft-ai", "backend", "mcp_server.py")); err == nil {
+		if py, err := exec.LookPath("python3"); err == nil {
+			detected = append(detected, agentclient.AppConfig{
+				Name:      "panelcraft",
+				Transport: "stdio",
+				Command:   py,
+				Args:      []string{"-m", "backend.mcp_server"},
+				Cwd:       filepath.Join(absScan, "panelcraft-ai"),
+			})
+		}
+	}
+	if _, err := os.Stat(filepath.Join(absScan, "KStruct", "src", "kstruct", "mcp_server.py")); err == nil {
+		hasKStruct := false
+		for _, d := range detected {
+			if d.Name == "kstruct" {
+				hasKStruct = true
+			}
+		}
+		if !hasKStruct {
+			if py, err := exec.LookPath("python3"); err == nil {
+				detected = append(detected, agentclient.AppConfig{
+					Name:      "kstruct",
+					Transport: "stdio",
+					Command:   py,
+					Args:      []string{"-m", "kstruct.mcp_server"},
+					Cwd:       filepath.Join(absScan, "KStruct", "src"),
+				})
+			}
+		}
+	}
+
+	cfg := agentclient.Config{
+		HubURL:    *hubURL,
+		HubToken:  *hubToken,
+		AgentID:   fmt.Sprintf("kagent-%s-%s", strings.ToLower(dept), host),
+		DeptCode:  dept,
+		ProjectID: *projectID,
+		Apps:      detected,
+	}
+
+	b, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		log.Fatalf("marshal config: %v", err)
+	}
+	if err := os.WriteFile(*outPath, append(b, '\n'), 0o600); err != nil {
+		log.Fatalf("write %s: %v", *outPath, err)
+	}
+	fmt.Printf("Generated %s (dept=%s, detected %d local MCP apps)\n", *outPath, dept, len(detected))
+	for _, a := range detected {
+		fmt.Printf("  - %-12s [%s] %s %s\n", a.Name, a.Transport, a.Command, strings.Join(a.Args, " "))
 	}
 }
